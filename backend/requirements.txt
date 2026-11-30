@@ -38,5 +38,5 @@ reportlab==4.4.2
 # Utilities
 python-dotenv==1.2.2
 pydantic==2.12.5
-httpx==0.28.1
+httpx==0.29.0
 numpy==1.26.4
