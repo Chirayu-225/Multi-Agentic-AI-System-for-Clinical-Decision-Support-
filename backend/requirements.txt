@@ -3,7 +3,7 @@
 # API & framework
 fastapi==0.111.0
 uvicorn==0.30.1
-python-multipart==0.0.31
+python-multipart==0.0.34
 websockets==15.0.1
 
 # Gemini (current SDK — the legacy google-generativeai drops Gemini 3 thought signatures)
