@@ -3,9 +3,37 @@ updates:
   - package-ecosystem: pip
     directory: /backend
     schedule: { interval: weekly }
+    # One PR for all minor and patch version updates.
+    groups:
+      pip-minor-and-patch:
+        patterns: ["*"]
+        exclude-patterns: ["torch", "sqlalchemy"]
+        update-types: [minor, patch]
+    # "update-types" limits an ignore rule to version updates; security updates are still raised.
+    ignore:
+      # No major version updates: upgrade those by hand.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # torch and sqlalchemy: upgrade by hand with testing.
+      - dependency-name: "torch"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "sqlalchemy"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: weekly }
+    groups:
+      # Angular packages must move together.
+      angular:
+        patterns: ["@angular/*", "@angular-devkit/*"]
+      npm-minor-and-patch:
+        patterns: ["*"]
+        exclude-patterns: ["@angular/*", "@angular-devkit/*"]
+        update-types: [minor, patch]
+    # No major version updates: upgrade those by hand.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
