@@ -27,6 +27,39 @@ Beyond one report, the system tracks a patient across visits: a trajectory narra
 
 ---
 
+## Screenshots
+
+All screenshots use synthetic data: the patient, patient ID and report file shown are invented.
+
+![Clinician sign-in](docs/screenshots/01-login-clinician.png)
+*Clinician sign-in with username and password.*
+
+![Patient sign-in](docs/screenshots/02-login-patient.png)
+*Patient sign-in with name and patient ID, no password.*
+
+![Report upload](docs/screenshots/03-upload.png)
+*Clinician upload screen with a demo report chosen, ready to analyse.*
+
+![Analysis in progress](docs/screenshots/04-processing.png)
+*Live pipeline progress and agent activity while a report is analysed.*
+
+![Review queue](docs/screenshots/05-review-queue.png)
+*Pending review queue with the critical report first.*
+
+![Report flags and evidence](docs/screenshots/06-report-flags.png)
+*Full report view: ICMR flags, severity badges, drug interactions and the evidence panel.*
+
+![Approval with warnings acknowledged](docs/screenshots/07-review-approve.png)
+*Approving a report with hidden text: the security warnings are acknowledged first.*
+
+![Patient portal](docs/screenshots/08-patient-portal.png)
+*Patient view of an approved report with its plain-language summary.*
+
+![Lab trends](docs/screenshots/09-history-trends.png)
+*Patient history charting lab values across two dated reports.*
+
+---
+
 ## Project layout
 
 ```
