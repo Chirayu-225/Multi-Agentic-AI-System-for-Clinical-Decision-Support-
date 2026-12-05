@@ -206,6 +206,6 @@ The test suite needs no API key and no GPU. The eval harness scores 200 syntheti
 - **Accounts and roles** (clinician, patient, service), scrypt passwords, lockout, revocable JWTs, per-patient access checks.
 - **Tamper-evident audit log** (hash chain, no patient data) and **real erasure** that also clears the vector store.
 - **Reliability:** a database-backed job queue, circuit breaker and shared rate limit for the LLM, an outbox for the vector store.
-- **Measured, including the weak spots.** `docs/SECURITY.md` has the threat model and known gaps; `docs/SAFETY.md` lists each hazard with the test that proves its control.
+- **Measured, including the weak spots.** `docs/THREAT_MODEL.md` has the threat model and known gaps; `docs/SAFETY.md` lists each hazard with the test that proves its control.
 
-Deeper reading: `docs/DESIGN.md` (why it is built this way), `docs/SAFETY.md`, `docs/SECURITY.md`, `docs/EVAL_RESULTS.md`.
+Deeper reading: `docs/DESIGN.md` (why it is built this way), `docs/SAFETY.md`, `docs/THREAT_MODEL.md`, `docs/EVAL_RESULTS.md`.

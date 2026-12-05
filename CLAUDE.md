@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Agentic Medical Assistant: a clinician-in-the-loop system for Indian GP clinics. It ingests lab reports (PDF/photo), flags values against ICMR ranges (age/sex-specific), tracks patients longitudinally, and produces AI summaries that a clinician must review and approve before a patient can see them. FastAPI + SQLAlchemy backend (`backend/`), Angular 18 + Tailwind frontend (`frontend/`), Gemini via `google-genai`. See [README.md](README.md) for setup/env vars and [docs/SECURITY.md](docs/SECURITY.md) for the threat model.
+Agentic Medical Assistant: a clinician-in-the-loop system for Indian GP clinics. It ingests lab reports (PDF/photo), flags values against ICMR ranges (age/sex-specific), tracks patients longitudinally, and produces AI summaries that a clinician must review and approve before a patient can see them. FastAPI + SQLAlchemy backend (`backend/`), Angular 18 + Tailwind frontend (`frontend/`), Gemini via `google-genai`. See [README.md](README.md) for setup/env vars and [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for the threat model.
 
 ## Commands
 

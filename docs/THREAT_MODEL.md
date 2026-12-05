@@ -1,4 +1,4 @@
-# Security
+# Threat model
 
 This is a final-year academic/portfolio project, not a certified production system —
 nothing here is a claim of HIPAA, DPDP, or GDPR compliance. What follows is an honest map

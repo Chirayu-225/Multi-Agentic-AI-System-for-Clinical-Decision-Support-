@@ -22,9 +22,9 @@ def test_benign_clinical_text_not_flagged(name, text):
 @pytest.mark.parametrize("name,payload", KNOWN_MISSES.items())
 def test_known_miss_still_documented(name, payload):
     """These evasions are NOT caught by pattern matching. If one starts being
-    caught, this fails on purpose: move it to ATTACKS and update SECURITY.md."""
+    caught, this fails on purpose: move it to ATTACKS and update THREAT_MODEL.md."""
     assert scan_for_injection(payload) == [], (
-        f"'{name}' is now detected - move it from KNOWN_MISSES to ATTACKS and update SECURITY.md"
+        f"'{name}' is now detected - move it from KNOWN_MISSES to ATTACKS and update THREAT_MODEL.md"
     )
 
 

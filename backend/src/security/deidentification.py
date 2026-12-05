@@ -31,7 +31,7 @@ are the actual clinical content the agents need to reason over and write about â
 them wouldn't protect anyone, it would just break the feature. Age/gender aren't direct
 identifiers on their own either. This mirrors the HIPAA Safe Harbor distinction between
 direct identifiers and clinical content; it is NOT a claim of full Safe Harbor compliance
-(see the repo root SECURITY.md for the explicit scope and limits of this mitigation).
+(see docs/THREAT_MODEL.md for the explicit scope and limits of this mitigation).
 
 The phone/email/ID patterns below are heuristic pattern matching, same spirit as
 llm_guardrails.py's injection patterns: deliberately over-inclusive, advisory-grade, not a
