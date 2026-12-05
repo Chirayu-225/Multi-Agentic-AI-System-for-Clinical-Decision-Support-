@@ -1,14 +1,15 @@
-"""Login, current user and change-password (token and role machinery lives in src/api/auth.py)."""
+"""Clinician login, patient sign-in, current user and change-password (token and role machinery lives in src/api/auth.py)."""
+import re
 from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from src.api import auth as authmod
-from src.api.auth import Principal, get_principal
-from src.api.deps import client_ip
-from src.api.schemas import ChangePasswordIn, LoginIn
-from src.db.models import User
+from src.api.auth import Principal, ROLE_PATIENT, get_principal
+from src.api.deps import client_ip, valid_patient_id
+from src.api.schemas import ChangePasswordIn, LoginIn, PatientLoginIn
+from src.db.models import Patient, User
 from src.db.session import get_db
 from src.security import audit
 from src.security.passwords import DUMMY_HASH, WeakPassword, hash_password, validate_password_strength, verify_password
@@ -62,6 +63,66 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_db)):
     user.last_login_at = now
     db.commit()
     audit.record(actor=user.username, role=user.role, action="auth.login", ip=ip)
+    return _session_payload(user)
+
+
+# A patient account created by patient sign-in has no password. This is not a valid scrypt string,
+# so verify_password() always rejects it and /auth/login can never be used to enter such an account.
+NO_PASSWORD = "!no-password"
+
+PATIENT_LOGIN_IP_LIMIT = 20          # attempts per IP per 5 minutes
+PATIENT_LOGIN_ID_LIMIT = 8           # attempts per patient ID per 5 minutes (stops ID guessing)
+
+
+def _patient_username(patient_id: str) -> str:
+    return "patient-" + re.sub(r"[^a-z0-9]+", "-", patient_id.lower()).strip("-")
+
+
+@router.post("/auth/patient-login")
+def patient_login(body: PatientLoginIn, request: Request, db: Session = Depends(get_db)):
+    """Patient sign-in: name + patient ID, no password. The ID must belong to a patient who already
+    has a report on file; the account is created on first use and bound to that one patient_id, so
+    the session can only ever see that patient's clinician-APPROVED reports.
+
+    Anyone who knows a patient ID and types any name gets in, so the ID is the only secret here.
+    Wrong and unknown IDs get the same answer, and attempts are throttled per IP and per ID."""
+    ip = client_ip(request)
+    name = " ".join(body.name.split())
+    if len(name) < 2 or not name.isprintable():
+        raise HTTPException(422, "Enter your name.")
+    patient_id = valid_patient_id(body.patient_id.strip())
+
+    for key, limit in ((f"plogin-ip:{ip}", PATIENT_LOGIN_IP_LIMIT),
+                       (f"plogin-id:{patient_id.lower()}", PATIENT_LOGIN_ID_LIMIT)):
+        ok, retry = rate_limit_allow(key, limit, 300)
+        if not ok:
+            audit.record(actor=f"patient:{patient_id}", role=ROLE_PATIENT, action="auth.patient_login_throttled",
+                         outcome="denied", ip=ip)
+            raise HTTPException(429, f"Too many attempts. Retry in {retry}s.", headers={"Retry-After": str(retry)})
+
+    if not db.query(Patient.id).filter(Patient.id == patient_id).first():
+        audit.record(actor=f"patient:{patient_id}", role=ROLE_PATIENT, action="auth.patient_login_failed",
+                     outcome="denied", ip=ip)
+        raise HTTPException(401, "We could not find a patient with that ID. Check it and try again.")
+
+    username = _patient_username(patient_id)
+    user = db.query(User).filter(User.username == username).first()
+    now = datetime.utcnow()
+    if user is None:
+        user = User(username=username, display_name=name, password_hash=NO_PASSWORD, role=ROLE_PATIENT,
+                    patient_id=patient_id, must_change_password=False)
+        db.add(user)
+    elif not user.is_active:
+        # A clinician switched this patient's access off; signing in again must not undo that.
+        audit.record(actor=username, role=ROLE_PATIENT, action="auth.patient_login_failed",
+                     outcome="denied", ip=ip, detail={"reason": "deactivated"})
+        raise HTTPException(401, "We could not find a patient with that ID. Check it and try again.")
+    else:
+        user.display_name = name
+    user.last_login_at = now
+    db.commit()
+    audit.record(actor=user.username, role=ROLE_PATIENT, action="auth.patient_login", ip=ip,
+                 detail={"patient_id": patient_id})
     return _session_payload(user)
 
 

@@ -47,6 +47,13 @@ export class AuthService {
       .pipe(tap((res) => this.applySession(res)));
   }
 
+  /** Patient sign-in: name + patient ID, no password. */
+  patientLogin(name: string, patientId: string): Observable<LoginResponse> {
+    return this.http
+      .post<LoginResponse>(`${environment.apiUrl}/auth/patient-login`, { name, patient_id: patientId })
+      .pipe(tap((res) => this.applySession(res)));
+  }
+
   /** Change your own password. On success the server returns a fresh, unrestricted token. */
   changePassword(currentPassword: string, newPassword: string): Observable<LoginResponse> {
     return this.http

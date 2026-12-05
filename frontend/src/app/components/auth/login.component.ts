@@ -81,56 +81,75 @@ import { errorMessage } from '../../utils/error-message';
             </button>
           </form>
         } @else {
-        <form (ngSubmit)="submit()" class="bg-gray-900 border border-gray-800 rounded-2xl p-6
-                                           shadow-lg shadow-black/30" autocomplete="on">
-          <h1 class="text-lg font-semibold text-white mb-1">Sign in</h1>
-          <p class="text-xs text-gray-500 mb-5">Use the account issued by your care team.</p>
+        <div class="bg-gray-900 border border-gray-800 rounded-2xl p-6 shadow-lg shadow-black/30">
+          <div role="tablist" aria-label="Sign in as" class="grid grid-cols-2 gap-1 p-1 mb-5 rounded-lg bg-gray-950 border border-gray-800">
+            <button type="button" role="tab" [attr.aria-selected]="mode() === 'clinician'" (click)="setMode('clinician')"
+                    [class]="tabClass('clinician')">Clinician</button>
+            <button type="button" role="tab" [attr.aria-selected]="mode() === 'patient'" (click)="setMode('patient')"
+                    [class]="tabClass('patient')">Patient</button>
+          </div>
 
-          <label for="login-username"
-                 class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-            Username
-          </label>
-          <input id="login-username" name="username" type="text"
-                 [(ngModel)]="username" autocomplete="username" required
-                 autocapitalize="none" spellcheck="false"
-                 class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-2.5 mb-4
-                        text-gray-200 text-sm focus:outline-none focus:border-blue-500
-                        focus:ring-1 focus:ring-blue-500 transition-colors" />
+          @if (mode() === 'clinician') {
+          <form (ngSubmit)="submit()" autocomplete="on">
+            <h1 class="text-lg font-semibold text-white mb-1">Clinician sign in</h1>
+            <p class="text-xs text-gray-500 mb-5">Use your username and password.</p>
 
-          <label for="login-password"
-                 class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
-            Password
-          </label>
-          <input id="login-password" name="password" type="password"
-                 [(ngModel)]="password" autocomplete="current-password" required
-                 class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-2.5 mb-4
-                        text-gray-200 text-sm focus:outline-none focus:border-blue-500
-                        focus:ring-1 focus:ring-blue-500 transition-colors" />
+            <label for="login-username" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Username</label>
+            <input id="login-username" name="username" type="text" [(ngModel)]="username"
+                   autocomplete="username" required autocapitalize="none" spellcheck="false" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-2.5 mb-4 text-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors" />
 
-          @if (error()) {
+            <label for="login-password" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Password</label>
+            <input id="login-password" name="password" type="password" [(ngModel)]="password"
+                   autocomplete="current-password" required class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-2.5 mb-4 text-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors" />
+
+            @if (error()) {
             <div role="alert"
                  class="mb-4 rounded-lg p-3 border border-red-500/40 bg-red-500/10 text-sm text-red-300">
               {{ error() }}
             </div>
           }
 
-          <button type="submit" [disabled]="!username || !password || loading()"
-                  class="w-full py-2.5 rounded-lg font-semibold text-sm tracking-wide transition-all
-                         bg-gradient-to-r from-blue-600 to-sky-500 text-white
-                         hover:shadow-lg hover:shadow-blue-500/25
-                         disabled:opacity-40 disabled:cursor-not-allowed">
-            {{ loading() ? 'Signing in...' : 'Sign in' }}
-          </button>
+            <button type="submit" [disabled]="!username || !password || loading()" class="w-full py-2.5 rounded-lg font-semibold text-sm tracking-wide transition-all bg-gradient-to-r from-blue-600 to-sky-500 text-white hover:shadow-lg hover:shadow-blue-500/25 disabled:opacity-40 disabled:cursor-not-allowed">
+              {{ loading() ? 'Signing in...' : 'Sign in' }}
+            </button>
+          </form>
+          } @else {
+          <form (ngSubmit)="submitPatient()" autocomplete="on">
+            <h1 class="text-lg font-semibold text-white mb-1">Patient sign in</h1>
+            <p class="text-xs text-gray-500 mb-5">Enter your name and the patient ID on your report. No password needed.</p>
 
-        </form>
+            <label for="patient-name" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Your name</label>
+            <input id="patient-name" name="patientName" type="text" [(ngModel)]="patientName"
+                   autocomplete="name" required maxlength="100" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-2.5 mb-4 text-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors" />
+
+            <label for="patient-id" class="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Patient ID</label>
+            <input id="patient-id" name="patientId" type="text" [(ngModel)]="patientId"
+                   autocomplete="off" required maxlength="64" autocapitalize="none" spellcheck="false" class="w-full bg-gray-950 border border-gray-700 rounded-lg px-4 py-2.5 mb-4 text-gray-200 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-colors" />
+
+            @if (error()) {
+            <div role="alert"
+                 class="mb-4 rounded-lg p-3 border border-red-500/40 bg-red-500/10 text-sm text-red-300">
+              {{ error() }}
+            </div>
+          }
+
+            <button type="submit" [disabled]="patientName.trim().length < 2 || !patientId.trim() || loading()" class="w-full py-2.5 rounded-lg font-semibold text-sm tracking-wide transition-all bg-gradient-to-r from-blue-600 to-sky-500 text-white hover:shadow-lg hover:shadow-blue-500/25 disabled:opacity-40 disabled:cursor-not-allowed">
+              {{ loading() ? 'Signing in...' : 'View my reports' }}
+            </button>
+          </form>
+          }
+        </div>
         }
       </div>
     </div>
   `,
 })
 export class LoginComponent {
+  mode = signal<'clinician' | 'patient'>('clinician');
   username = '';
   password = '';
+  patientName = '';
+  patientId = '';
   currentPassword = '';
   newPassword = '';
   confirmPassword = '';
@@ -167,6 +186,32 @@ export class LoginComponent {
     this.currentPassword = this.newPassword = this.confirmPassword = '';
     this.error.set(null);
     this.auth.logout();
+  }
+
+  setMode(m: 'clinician' | 'patient'): void {
+    this.mode.set(m);
+    this.error.set(null);
+    this.password = '';
+  }
+
+  tabClass(m: 'clinician' | 'patient'): string {
+    const base = 'py-2 rounded-md text-sm font-semibold transition-colors ';
+    return base + (this.mode() === m ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-gray-200');
+  }
+
+  submitPatient(): void {
+    const name = this.patientName.trim();
+    const id = this.patientId.trim();
+    if (name.length < 2 || !id || this.loading()) return;
+    this.loading.set(true);
+    this.error.set(null);
+    this.auth.patientLogin(name, id).subscribe({
+      next: () => this.loading.set(false),
+      error: (err) => {
+        this.loading.set(false);
+        this.error.set(errorMessage(err, 'Sign-in failed. Check your name and patient ID and try again.'));
+      },
+    });
   }
 
   submit(): void {

@@ -11,6 +11,12 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class PatientLoginIn(BaseModel):
+    """A patient signs in with their name and patient ID: no password."""
+    name: str = Field(min_length=2, max_length=100)
+    patient_id: str = Field(min_length=1, max_length=64)
+
+
 class ChangePasswordIn(BaseModel):
     current_password: str = Field(min_length=1, max_length=256)
     new_password: str = Field(min_length=1, max_length=256)
