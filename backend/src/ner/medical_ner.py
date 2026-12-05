@@ -11,6 +11,8 @@ import threading
 from gliner import GLiNER
 import re
 
+from src.security.deidentification import looks_like_id, printed_patient_ids
+
 # Medical entity labels GLiNER will extract
 MEDICAL_LABELS = [
     "patient name",
@@ -148,12 +150,20 @@ def extract_entities(text: str, threshold: float = 0.4) -> dict:
         "raw_entities": raw,
     }
 
+    patient_ids = printed_patient_ids(text)
+    name_score = None
+
     for ent in raw:
         label = ent["label"].lower()
         text_val = ent["text"].strip()
 
         if label == "patient name":
-            result["patient"]["name"] = text_val
+            # Keep the most confident span that can be a name, not an ID.
+            if looks_like_id(text_val, patient_ids):
+                continue
+            score = ent.get("score", 0.0)
+            if name_score is None or score > name_score:
+                result["patient"]["name"], name_score = text_val, score
         elif label == "patient age":
             result["patient"]["age"] = text_val
         elif label == "patient gender":
@@ -387,9 +397,19 @@ def merge_chunk_entities(chunk_results: list[dict]) -> dict:
         "raw_entities": [],
     }
 
+    name_score = None
     for res in chunk_results:
-        # Patient info — take first non-null
-        for key in ("name", "age", "gender"):
+        # The patient name: the most confident one across ALL chunks
+        name = res["patient"].get("name")
+        if name:
+            score = max((e.get("score", 0.0) for e in res.get("raw_entities", [])
+                         if e.get("label", "").lower() == "patient name" and e.get("text", "").strip() == name),
+                        default=0.0)
+            if name_score is None or score > name_score:
+                merged["patient"]["name"], name_score = name, score
+
+        # Age and gender — take first non-null
+        for key in ("age", "gender"):
             if not merged["patient"][key] and res["patient"].get(key):
                 merged["patient"][key] = res["patient"][key]
 

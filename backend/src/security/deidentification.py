@@ -63,19 +63,48 @@ _TITLE_WORDS = {"dr", "mr", "mrs", "ms", "prof", "smt", "shri"}
 _NAME_CHARS = r"[A-Za-z][A-Za-z.'\-]*(?:[ \t]+[A-Za-z][A-Za-z.'\-]*){0,3}"
 _PATIENT_LABEL_RE = re.compile(rf"(?im)^[ \t]*(?:patient(?:'s)?[ \t]*name|pt\.?[ \t]*name|name[ \t]*of[ \t]*(?:the[ \t]*)?patient|mr[ \t]*/[ \t]*(?:mrs|ms)\.?|name|patient)[ \t]*[:\-][ \t]*({_NAME_CHARS})")
 _DOCTOR_LABEL_RE = re.compile(rf"(?im)(?:referred[ \t]*by|ref\.?[ \t]*by|consultant|doctor|physician|pathologist|signature)[ \t]*[:\-][ \t]*({_NAME_CHARS})")
+# Same, for headers laid out in columns: two or more spaces, or a tab, instead of ":" or "-". Only the
+# explicit patient-name labels (a bare "Name" is also a column heading), and the captured words are
+# single-spaced so the next column is not swallowed.
+_PATIENT_COLUMN_RE = re.compile(
+    r"(?im)^[ \t]*(?:patient(?:'s)?[ \t]*name|pt\.?[ \t]*name|name[ \t]*of[ \t]*(?:the[ \t]*)?patient)"
+    r"(?:[ ]{2,}|[ ]*\t[ \t]*)([A-Za-z][A-Za-z.'\-]*(?:[ ][A-Za-z][A-Za-z.'\-]*){0,3})")
+# The patient ID as printed in a report header.
+_PATIENT_ID_LABEL_RE = re.compile(
+    r"\b(?:patient[ \t]*id|pid|uhid|mrn)\b[ \t]*(?:(?:no|number)\b\.?)?[ \t]*[:\-#=]?[ \t]*([A-Za-z0-9_.\-/]+)", re.I)
 # Letterhead: the facility name sits in the first few lines and contains a facility word.
 _FACILITY_WORD_RE = re.compile(
     r"\b(hospital|clinic|diagnostics?|laborator(?:y|ies)|labs?|medical cent(?:re|er)|health ?care|"
     r"health city|nursing home|polyclinic|institute of|path ?labs?)\b", re.I)
 _NOT_A_NAME = {"not", "available", "na", "n/a", "nil", "none", "unknown", "male", "female", "other",
                "self", "report", "patient", "name", "date", "age", "sex", "test", "result", "the"}
+# Never redacted on their own: as single words they are ordinary report text ("not detected").
+_NOT_A_NAME_PART = _NOT_A_NAME | {"not", "provided", "available", "unknown", "specified", "applicable",
+                                  "given", "none"}
+
+
+def printed_patient_ids(text: str) -> set[str]:
+    """Values printed after a patient-ID label, lower-cased."""
+    return {m.group(1).strip(".-/").lower() for m in _PATIENT_ID_LABEL_RE.finditer(text or "")} - {""}
+
+
+def looks_like_id(value: str, patient_ids: set[str]) -> bool:
+    """True when a supposed patient name is really an identifier. A single stray digit inside an
+    otherwise ordinary name (an OCR misread, "Ash4 Verma") does not make it one."""
+    value = value.strip()
+    words = value.split()
+    return (value.lower() in patient_ids
+            or any(len(re.findall(r"\d", w)) >= 2 for w in words)
+            or not any(re.sub(r"[.,'\-]", "", w).isalpha() for w in words))
 
 
 def _plausible_name(candidate: str) -> bool:
     words = [w for w in re.split(r"[ \t]+", candidate.strip()) if w]
     if not words or any(re.search(r"\d", w) for w in words):
         return False
-    return not any(w.lower().strip(".") in _NOT_A_NAME for w in words)
+    # Rejected only when EVERY word is a non-name word: "Patient Report" is not a name, but a name
+    # that merely contains one of these words must still be redacted.
+    return not all(w.lower().strip(".") in _NOT_A_NAME for w in words)
 
 
 def build_redaction_map(entities: dict, raw_text: str) -> RedactionMap:
@@ -113,12 +142,15 @@ def build_redaction_map(entities: dict, raw_text: str) -> RedactionMap:
         if not placeholder or not value:
             return
         for part in re.findall(r"[A-Za-z]{3,}", value):
-            if part.lower() in _TITLE_WORDS:
+            if part.lower() in _TITLE_WORDS or part.lower() in _NOT_A_NAME_PART:
                 continue
             mapping.setdefault(part, placeholder)
 
     patient = entities.get("patient", {}) or {}
-    _add_name(patient.get("name"))
+    name = patient.get("name")
+    # The NER sometimes reports an ID as the name; the labelled-line fallback below finds the real one.
+    if not (isinstance(name, str) and looks_like_id(name, printed_patient_ids(raw_text))):
+        _add_name(name)
 
     providers = entities.get("providers", {}) or {}
     doctor = providers.get("doctor")
@@ -134,7 +166,7 @@ def build_redaction_map(entities: dict, raw_text: str) -> RedactionMap:
 
     text = raw_text or ""
     # Label-based fallback (see _PATIENT_LABEL_RE): catches names the NER missed or truncated.
-    for m in _PATIENT_LABEL_RE.finditer(text):
+    for m in [*_PATIENT_LABEL_RE.finditer(text), *_PATIENT_COLUMN_RE.finditer(text)]:
         if _plausible_name(m.group(1)):
             _add_name(m.group(1).strip())
     for m in _DOCTOR_LABEL_RE.finditer(text):
@@ -152,6 +184,12 @@ def build_redaction_map(entities: dict, raw_text: str) -> RedactionMap:
                     and "department" not in ln.lower():
                 _add(ln, "HOSPITAL")
                 break
+    # Printed patient IDs, including ones too short for _ID_RE. A digit is required, and a bare number
+    # needs four: redaction is by value, so "Pending" or "15" would blank ordinary text and results.
+    for m in _PATIENT_ID_LABEL_RE.finditer(text):
+        value = m.group(1).strip(".-/")
+        if re.search(r"\d", value) and not (value.isdigit() and len(value) < 4):
+            _add(value, "ID")
     for match in _EMAIL_RE.findall(text):
         _add(match, "EMAIL")
     for match in _PHONE_RE.findall(text):
