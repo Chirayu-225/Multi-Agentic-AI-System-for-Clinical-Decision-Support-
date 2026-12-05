@@ -42,6 +42,17 @@ DRUGS = ["Metformin", "Glimepiride", "Amlodipine", "Atorvastatin", "Pantoprazole
 DIAGNOSES = ["Type 2 diabetes mellitus", "Hypertension", "Iron deficiency anaemia", "Hypothyroidism"]
 LAYOUTS = ["colon", "table", "dash", "sentence", "grouped", "decimal_comma"]
 
+# Fixed report lines run through the extractor AND the flagger: (line, canonical or None when it
+# must not be graded, expected direction). Kept out of TESTS so the seeded data and the committed
+# frozen set stay the same.
+REAL_PATH_CASES = [
+    ("Hb A1c: 6.5 %", "hba1c", "high"),
+    ("Urine Sodium: 40 mEq/L", None, "unknown"),
+    ("Direct Bilirubin: 0.2 mg/dL", None, "unknown"),
+    ("Total Platelet Count: 90000", "platelets", "low"),
+    ("Plasma Glucose: 350", "glucose_fasting", "high"),
+]
+
 
 @dataclass
 class Lab:

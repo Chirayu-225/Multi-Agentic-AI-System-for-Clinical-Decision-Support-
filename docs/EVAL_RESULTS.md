@@ -29,7 +29,7 @@ Recall 100.0%, precision 100.0% over 1297 values.
 
 ## Reference-range selection (sex written as F/M/Female/..., child/adult/elderly)
 
-100.0% of 18 cases graded in the right direction. Wrong: none
+100.0% of 23 cases graded in the right direction. Wrong: none
 
 ## De-identification: identifiers surviving redaction
 

@@ -8,7 +8,7 @@ eval/run_eval.py - offline evaluation harness.
 What is measured, and against what:
   extraction     lab-value parser (regex path) recall/precision on synthetic reports in 4 layouts
   flagging       ICMR flagging accuracy given the CORRECT lab values (isolates flag logic + name mapping)
-  range_selection  right range for sex as actually written (F/M/...) and for child/adult/elderly ages
+  range_selection  right range for sex as actually written (F/M/...) and for child/adult/elderly ages; report lines through the extractor
   deidentification  identifiers surviving redaction, with oracle entities vs regex-only
   injection      detection rate on an attack corpus, false-positive rate on benign clinical text
   grounding      does the numeric-grounding check catch corrupted summaries (and which kinds it cannot)
@@ -38,9 +38,9 @@ from tests.stubs import install_stubs  # noqa: E402  (stubs the heavy ML deps; s
 
 install_stubs()
 
-from eval.synthetic import TESTS, generate_dataset  # noqa: E402
+from eval.synthetic import REAL_PATH_CASES, TESTS, generate_dataset  # noqa: E402
 from src.evidence.grounding import collect_allowed_numbers, find_ungrounded_numbers  # noqa: E402
-from src.flagging.risk_flagging import _canonical_name, flag_lab_values  # noqa: E402
+from src.flagging.risk_flagging import REFERENCE_RANGES, _canonical_name, flag_lab_values  # noqa: E402
 from src.ner.medical_ner import _extract_lab_values_regex  # noqa: E402
 from src.security.deidentification import build_redaction_map, redact, rehydrate  # noqa: E402
 from src.security.llm_guardrails import scan_for_injection  # noqa: E402
@@ -109,8 +109,14 @@ def eval_range_selection():
         got = flag_lab_values([{"test": test, "value": value, "unit": ""}], gender=sex, age=age)[0]["direction"]
         if got != expected:
             wrong.append(f"{test} {value} sex={sex!r} age={age}: got {got}, expected {expected}")
-    return {"accuracy": _pct(len(RANGE_CASES) - len(wrong), len(RANGE_CASES)),
-            "cases": len(RANGE_CASES), "wrong": wrong}
+    # Report line -> extractor -> flagger: the right test's range, or none at all.
+    for line, canonical, expected in REAL_PATH_CASES:
+        flags = flag_lab_values(_extract_lab_values_regex(line))
+        got = [(f["canonical"] if f["canonical"] in REFERENCE_RANGES else None, f["direction"]) for f in flags]
+        if got != [(canonical, expected)]:
+            wrong.append(f"{line!r}: got {got}, expected {(canonical, expected)}")
+    total = len(RANGE_CASES) + len(REAL_PATH_CASES)
+    return {"accuracy": _pct(total - len(wrong), total), "cases": total, "wrong": wrong}
 
 
 # ── 2. Flagging (oracle lab values) ───────────────────────────────────────────
