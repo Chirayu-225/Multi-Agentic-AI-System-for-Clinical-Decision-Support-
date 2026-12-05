@@ -3,6 +3,8 @@ updates:
   - package-ecosystem: pip
     directory: /backend
     schedule: { interval: weekly }
+    # version updates off; security updates have their own limit and stay on
+    open-pull-requests-limit: 0
     # One PR for all minor and patch version updates.
     groups:
       pip-minor-and-patch:
@@ -22,6 +24,8 @@ updates:
   - package-ecosystem: npm
     directory: /frontend
     schedule: { interval: weekly }
+    # version updates off; security updates have their own limit and stay on
+    open-pull-requests-limit: 0
     groups:
       # Angular packages must move together.
       angular:
