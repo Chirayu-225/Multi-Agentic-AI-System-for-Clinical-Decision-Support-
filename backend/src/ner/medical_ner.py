@@ -11,6 +11,7 @@ import threading
 from gliner import GLiNER
 import re
 
+from src.flagging.risk_flagging import REFERENCE_RANGES, _canonical_name, normalise_name, reorder_name
 from src.security.deidentification import looks_like_id, printed_patient_ids
 
 # Medical entity labels GLiNER will extract
@@ -56,36 +57,23 @@ KNOWN_LAB_TESTS = [
 ]
 
 
+# Words in front of a name that are about the report, not the test ("The patient hemoglobin was ...").
+_LEADING_FILLER = {"male", "female", "laboratory", "results", "result", "lab", "test", "report",
+                   "patient", "patients", "date", "value", "the", "his", "her", "your", "serum"}
+
+# A printed reference range that announces itself: "(100-200)", "[<5]", "Ref 100-200".
+_RANGE_MARKER = re.compile(r"^\s*(?:[\(\[]|(?:biological\s+)?(?:ref|reference|normal)\b)", re.I)
+
+
 def _clean_lab_name(raw: str) -> str:
     """
-    Clean a raw lab name extracted by GLiNER or regex.
-    - Strips noise words from the beginning
-    - Extracts the last meaningful word if name is too long
-    - Returns cleaned name for alias lookup
+    Clean a raw lab name from GLiNER or regex: the shared normalisation, minus leading filler.
+    Nothing else is removed: "direct", "urine", "total", "A1c" and the like change which test it is.
     """
-    words = raw.lower().strip().split()
-
-    # Post-prandial glucose must be recognised BEFORE the generic "glucose" shortcut below,
-    # or it is collapsed to "glucose" and graded against the fasting range.
-    joined = " ".join(words)
-    if ("prandial" in joined or "ppbs" in words or "pp" in words or "ppg" in words) and \
-            ("glucose" in words or "sugar" in words or "ppbs" in words or "ppg" in words or "prandial" in joined):
-        return "post prandial glucose"
-
-    # If a known lab test name appears anywhere in the string, extract it
-    for known in KNOWN_LAB_TESTS:
-        if known in words:
-            return known
-
-    # Strip leading noise words
-    cleaned = [w for w in words if w not in _NOISE_WORDS]
-    if cleaned:
-        # If still more than 3 words, take the last meaningful word
-        if len(cleaned) > 3:
-            return cleaned[-1]
-        return " ".join(cleaned)
-
-    return raw.lower().strip()
+    words = normalise_name(raw).split()
+    while len(words) > 1 and words[0] in _LEADING_FILLER:
+        words.pop(0)
+    return " ".join(words)
 
 _model = None
 _model_lock = threading.Lock()
@@ -210,6 +198,7 @@ def extract_entities(text: str, threshold: float = 0.4) -> dict:
                 if existing["test"].lower() == lab["test"].lower() and existing["value"] is None:
                     existing["value"] = lab["value"]
                     existing["unit"]  = lab["unit"]
+                    existing.update({k: lab[k] for k in ("ref_low", "ref_high") if k in lab})
         else:
             result["lab_values"].append(lab)
 
@@ -303,11 +292,9 @@ def _extract_lab_values_regex(text: str) -> list[dict]:
     ICMR test - this is what keeps identifiers, ages and dates out. For table rows the FIRST
     number is the result (later numbers are the reference range).
     """
-    from src.flagging.risk_flagging import _canonical_name, REFERENCE_RANGES
-
     matches, seen = [], set()
     for line in text.split("\n"):
-        line = line.strip()
+        line = reorder_name(line.strip())
         if not line or len(line) > 200:
             continue
         m = None
@@ -331,8 +318,11 @@ def _extract_lab_values_regex(text: str) -> list[dict]:
         if not test or test in _NOISE_WORDS or len(test) < 2:
             continue
         unit = (m.group("unit") or "").strip()
-        known = _canonical_name(test) in REFERENCE_RANGES
-        if not unit and not known:
+        # Without a unit, keep the row only if it names a lab test or prints its own range.
+        known = _canonical_name(test) in REFERENCE_RANGES or bool(set(test.split()) & set(KNOWN_LAB_TESTS))
+        rest = line[m.end():]
+        ranged = bool(_RANGE_MARKER.match(rest) and _printed_range(rest))
+        if not (unit or known or ranged):
             continue
         try:
             value = _parse_number(m.group("value"))
@@ -349,7 +339,7 @@ def _extract_lab_values_regex(text: str) -> list[dict]:
     # Layout 5: one cell per line (common when a PDF table is extracted):
     #   Hemoglobin / 10.2 / g/dL / 13.0 - 17.0.   A recognised unit on the line after the
     #   number is REQUIRED here, which keeps this pass from picking up stray numbers.
-    lines = [l.strip() for l in text.split("\n")]
+    lines = [reorder_name(l.strip()) for l in text.split("\n")]
     lines = [l for l in lines if l]
     num_only = re.compile(rf"^(?P<value>{_NUM})$")
     unit_only = re.compile(rf"^(?P<unit>{_UNIT_ALT})$", re.I)
@@ -375,6 +365,33 @@ def _extract_lab_values_regex(text: str) -> list[dict]:
                          else {})
         matches.append(entry)
     return matches
+
+
+# Wider than what the parser can read, on purpose: used only to notice what it missed.
+_ANY_UNIT = _UNIT_ALT + (r"|mm/hr|mm/1st hour|fL|pg|g%|gm%|mg%|mg/L|ng/dL|ug/dL|µg/dL|uIU/L|U/mL|IU/mL|mmHg"
+                         r"|umol/L|µmol/L|nmol/L|pmol/L|mL/min|mill(?:ion)?s?/cumm|lakhs?/cumm|thou/uL|10\^\d/uL")
+_RESULT_LIKE = re.compile(
+    rf"^(?P<test>[A-Za-z0-9][^:=]{{0,60}}?)(?:\s*[:=]\s*|\s+[-–]\s+|\s+)(?:{_NUM})"
+    rf"(?:\s*(?:{_ANY_UNIT})(?![A-Za-z])"                                           # number + unit
+    rf"|(?:\s+[HL*])?\s*[\(\[]?\s*(?:ref\b|[<>≤≥]\s*\d)"                            # number + "< 5" / "(Ref"
+    rf"|(?:\s+[HL*])?(?:\s+|\s*[\(\[]\s*)(?:{_NUM})\s*[-–]\s*(?:{_NUM})(?![-/\d]))",  # number + range
+    re.I)
+
+
+def count_unread_result_lines(text: str) -> int:
+    """Lines that look like a result (a name, a number, then a unit or a range) which the parser
+    could not read. A heuristic: it can miss results laid out in other ways."""
+    unread = 0
+    for line in text.split("\n"):
+        line = line.strip()
+        if not line or len(line) > 200:
+            continue
+        m = _RESULT_LIKE.match(line)
+        if not m or not re.search(r"[A-Za-z]{2}", m.group("test")) or _NON_LAB_LABELS.search(m.group("test")):
+            continue
+        if not _extract_lab_values_regex(line):
+            unread += 1
+    return unread
 
 
 def merge_chunk_entities(chunk_results: list[dict]) -> dict:

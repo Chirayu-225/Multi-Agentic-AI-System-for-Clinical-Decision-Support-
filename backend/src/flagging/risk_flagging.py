@@ -53,120 +53,136 @@ _REF_PATH = Path(__file__).parent / "icmr_reference_ranges.json"
 with open(_REF_PATH) as f:
     REFERENCE_RANGES = json.load(f)
 
-# Direct canonical name priority map — bypasses alias lookup entirely
-# for the most common lab tests
-DIRECT_CANONICAL = {
-    "hemoglobin": "hemoglobin",
-    "haemoglobin": "hemoglobin",
-    "hb": "hemoglobin",
-    "hgb": "hemoglobin",
-    "glucose": "glucose_fasting",
-    "fbs": "glucose_fasting",
-    "fasting glucose": "glucose_fasting",
-    "glucose fasting": "glucose_fasting",
-    # Post-prandial names MUST be listed here: without them the word-level fallback in
-    # _canonical_name() matched the single-word alias "glucose" and silently graded a
-    # post-prandial value against the FASTING range (found by eval/run_eval.py).
-    "postprandial glucose": "glucose_postprandial",
-    "post prandial glucose": "glucose_postprandial",
-    "post-prandial glucose": "glucose_postprandial",
-    "pp glucose": "glucose_postprandial",
-    "ppbs": "glucose_postprandial",
-    "post prandial blood sugar": "glucose_postprandial",
-    "creatinine": "creatinine",
-    "serum creatinine": "creatinine",
-    "wbc": "wbc",
-    "tlc": "wbc",
-    "platelets": "platelets",
-    "plt": "platelets",
-    "sodium": "sodium",
-    "potassium": "potassium",
-    "tsh": "tsh",
-    "hba1c": "hba1c",
-    "alt": "alt",
-    "sgpt": "alt",
-    "ast": "ast",
-    "sgot": "ast",
-    "bilirubin": "total_bilirubin",
+# Every spelling of a lab test name that may be graded against a range. Keys are in the form
+# normalise_name() produces. Only the WHOLE name is matched: a name that merely contains "glucose"
+# or "hb" is a different test until it is listed here.
+LAB_ALIASES = {
+    canonical: target
+    for target, names in {
+        "hemoglobin": (
+            "hemoglobin", "haemoglobin", "hb", "hgb", "hemoglobin level", "haemoglobin level",
+            "hemoglobin hb", "haemoglobin hb", "total hemoglobin", "hemoglobin estimation", "blood hemoglobin",
+        ),
+        "hba1c": (
+            "hba1c", "hb a1c", "hemoglobin a1c", "haemoglobin a1c",
+            "glycated hemoglobin", "glycated haemoglobin", "glycosylated hemoglobin",
+            "glycosylated haemoglobin", "glycosylated hb", "glycated hb",
+            "glycated hemoglobin hba1c", "glycated haemoglobin hba1c",
+            "glycosylated hemoglobin hba1c", "glycosylated haemoglobin hba1c",
+        ),
+        "glucose_fasting": (
+            "glucose fasting", "glucose", "fbs", "fasting glucose", "fasting blood glucose",
+            "blood glucose fasting", "fasting blood sugar", "blood sugar fasting",
+            "fasting plasma glucose", "plasma glucose fasting", "glucose f", "blood sugar f", "fasting sugar",
+            # Sample type not stated: see _SAMPLE_NOT_STATED.
+            "blood glucose", "plasma glucose", "serum glucose", "glucose level", "blood glucose level",
+        ),
+        "glucose_postprandial": (
+            "glucose postprandial", "ppbs", "pp glucose", "postprandial glucose", "post prandial glucose",
+            "post prandial blood sugar", "postprandial blood sugar", "post prandial blood glucose",
+            "postprandial blood glucose", "post prandial plasma glucose", "glucose post prandial",
+            "blood sugar post prandial", "blood glucose post prandial", "plasma glucose post prandial",
+            "blood sugar postprandial", "postprandial plasma glucose", "glucose pp", "blood sugar pp", "blood glucose pp", "ppg",
+        ),
+        "creatinine": ("creatinine", "serum creatinine", "s creatinine"),
+        "wbc": (
+            "wbc", "tlc", "total wbc", "wbc count", "total wbc count", "white blood cells",
+            "white blood cell count", "leucocytes", "leukocytes", "leucocyte", "total leucocyte count",
+            "total leukocyte count", "total leucocyte count tlc",
+            "total leukocyte count tlc", "total wbc count tlc", "leucocyte count", "leukocyte count", "tlc count", "total count",
+        ),
+        "platelets": ("platelets", "plt", "platelet count", "platelets count", "total platelet count",
+                      "platelet", "thrombocytes", "plt count"),
+        "sodium": ("sodium", "serum sodium", "na+", "sodium na+"),
+        "potassium": ("potassium", "serum potassium", "k+", "potassium k+"),
+        "total_bilirubin": (
+            "total bilirubin", "bilirubin total", "serum bilirubin total", "serum bilirubin",
+            "bilirubin", "t bili",
+        ),
+        "alt": ("alt", "sgpt", "alanine aminotransferase", "sgpt alt", "alt sgpt"),
+        "ast": ("ast", "sgot", "aspartate aminotransferase", "sgot ast", "ast sgot"),
+        "tsh": ("tsh", "serum tsh", "thyroid stimulating hormone", "tsh ultrasensitive", "ultrasensitive tsh",
+                "ultra sensitive tsh", "tsh ultra sensitive"),
+    }.items()
+    for canonical in names
 }
 
-# Normalise lab test name variations to canonical keys
-LAB_ALIASES = {
-    "hb": "hemoglobin",
-    "haemoglobin": "hemoglobin",
-    "haemoglobin level": "hemoglobin",
-    "hb": "hemoglobin",
-    "hgb": "hemoglobin",
-    "blood glucose fasting": "glucose_fasting",
-    "fasting glucose": "glucose_fasting",
-    "fasting blood glucose": "glucose_fasting",
-    "fbs": "glucose_fasting",
-    "glucose fasting": "glucose_fasting",
-    "glucose": "glucose_fasting",
-    "pp glucose": "glucose_postprandial",
-    "ppbs": "glucose_postprandial",
-    "postprandial glucose": "glucose_postprandial",
-    "serum creatinine": "creatinine",
-    "s creatinine": "creatinine",
-    "creatinine": "creatinine",
-    "white blood cells": "wbc",
-    "total wbc": "wbc",
-    "total leucocyte count": "wbc",
-    "tlc": "wbc",
-    "wbc": "wbc",
-    "leucocytes": "wbc",
-    "platelet count": "platelets",
-    "plt": "platelets",
-    "platelets": "platelets",
-    "thrombocytes": "platelets",
-    "serum sodium": "sodium",
-    "na+": "sodium",
-    "sodium": "sodium",
-    "serum potassium": "potassium",
-    "k+": "potassium",
-    "potassium": "potassium",
-    "total bilirubin": "total_bilirubin",
-    "t bili": "total_bilirubin",
-    "bilirubin": "total_bilirubin",
-    "sgpt": "alt",
-    "alt": "alt",
-    "alanine aminotransferase": "alt",
-    "sgot": "ast",
-    "ast": "ast",
-    "aspartate aminotransferase": "ast",
-    "thyroid stimulating hormone": "tsh",
-    "tsh": "tsh",
-    "glycated hemoglobin": "hba1c",
-    "hba1c": "hba1c",
-    "glycosylated hemoglobin": "hba1c",
-}
+# "Serum ALT", "S. Sodium", "Creatinine (Serum)", "TSH Level": the usual ways of writing the same test.
+# Glucose is deliberately left out: "plasma glucose" does not say whether the sample was fasting.
+_SERUM_TESTS = {"creatinine", "sodium", "potassium", "total_bilirubin", "alt", "ast", "tsh"}
+for _name, _target in list(LAB_ALIASES.items()):
+    if _target.startswith("glucose"):
+        continue
+    LAB_ALIASES.setdefault(f"{_name} level", _target)
+    if _target in _SERUM_TESTS and not _name.startswith(("serum ", "s ")):
+        for _form in (f"serum {_name}", f"s {_name}", f"sr {_name}", f"{_name} serum"):
+            LAB_ALIASES.setdefault(_form, _target)
+
+# Words that make it a different test from the base name. A name containing one is never graded as a
+# base test, even if someone adds it to the table; only the post-prandial spellings are allowed.
+_CHANGES_THE_TEST = {"direct", "indirect", "urine", "urinary", "random", "clearance", "egfr",
+                     "post", "pp", "postprandial"}
+
+# One part of a unit such as "g/dL", "%", "10^3/uL" or "lakhs/cumm".
+_UNIT_PART = re.compile(
+    r"(?:x?\s*10\s*[\^*]?\s*\d+|[mcunpkµμ]?(?:g|gm|gms|mol|iu|u|eq|l)|[mgµμ]?g?%|dl|fl|pg|min|hr|"
+    r"cu\.?\s?mm|mm3|cells?|lakhs?|millions?|thousands?|thou)"
+)
+
+
+def _is_unit(text: str) -> bool:
+    return all(_UNIT_PART.fullmatch(part.strip()) for part in text.split("/"))
+
+
+# How the lab measured it, e.g. "TSH (CLIA)". Says nothing about which test it is.
+_METHOD_WORDS = {"clia", "eclia", "elisa", "ise", "direct ise", "indirect ise", "jaffe", "enzymatic",
+                 "photometry", "colorimetric", "ifcc", "hplc", "god pod", "hexokinase", "calculated",
+                 "impedance", "kinetic", "diazo", "cyanmethemoglobin"}
+
+
+# "2 Hr Post Prandial Glucose": the usual timing of the post-prandial test, not part of its name.
+_TIMED_PP = re.compile(r"^\s*2\s*-?\s*(?:h|hr|hrs|hour|hours)\b\.?\s*(?=post|pp\b|glucose\s*,\s*(?:post|pp))", re.I)
+# "Creatinine, Serum" / "Glucose - Fasting": a qualifier written after the name. Only these words
+# move, so nothing else with a comma or dash is rearranged.
+_TRAILING_QUALIFIER = re.compile(
+    r"^(\s*[A-Za-z][A-Za-z0-9 ()]*?)(?:\s*,\s*|\s+[-–]\s+)"
+    r"(serum|plasma|fasting|post[ -]?prandial|pp|random|urine|urinary|total|direct|indirect|ultra[ -]?sensitive)"
+    r"(?=\s*(?:$|[:=(*]|[-–]\s|\d)|\s{2,})", re.I)
+
+
+def reorder_name(text: str) -> str:
+    """Put a test name (or a report line starting with one) in "qualifier name" order."""
+    return _TRAILING_QUALIFIER.sub(r"\2 \1", _TIMED_PP.sub("", text))
+
+
+def normalise_name(test_name: str) -> str:
+    """The one normalisation of a lab test name, used by the extractor and by _canonical_name:
+    lowercase, drop a trailing "*", unit or method in parentheses, strip punctuation ("+" is kept
+    for Na+/K+; "%" stays, so a percentage row and a count row keep different names) and collapse spaces and
+    underscores. Words that name the test are all kept."""
+    name = reorder_name(test_name.replace("_", " ")).lower().rstrip(" *:")
+    trailing = re.search(r"\(([^()]*)\)$", name)
+    if trailing:
+        inside = " ".join(re.sub(r"[-/]", " ", trailing.group(1)).split())
+        if trailing.group(1).strip() != "%" and (_is_unit(trailing.group(1).strip()) or inside in _METHOD_WORDS):
+            name = name[:trailing.start()]
+    name = re.sub(r"[^\w+%]|_", " ", name)
+    return " ".join(name.split())
+
+
+# Graded as fasting glucose because that is the stricter reading, and labelled as an assumption.
+_SAMPLE_NOT_STATED = {"glucose", "blood glucose", "plasma glucose", "serum glucose", "glucose level",
+                      "blood glucose level"}
 
 
 def _canonical_name(test_name: str) -> str:
-    """Map a raw lab test name to its canonical key."""
-    key = test_name.lower().strip()
-    key = re.sub(r"\s+", " ", key.replace("_", " "))
-
-    # Direct lookup first — most reliable
-    if key in DIRECT_CANONICAL:
-        return DIRECT_CANONICAL[key]
-
-    # Alias lookup
-    if key in LAB_ALIASES:
-        return LAB_ALIASES[key]
-
-    # Word-level match
-    for alias, canonical in LAB_ALIASES.items():
-        alias_words = alias.split()
-        key_words   = key.split()
-        if key == alias:
-            return canonical
-        if len(key_words) == 1 and key_words[0] in alias_words:
-            return canonical
-        if len(alias_words) == 1 and alias_words[0] in key_words:
-            return canonical
-
-    return key
+    """Map a raw lab test name to its canonical key, or return the cleaned name unmapped."""
+    name = normalise_name(test_name)
+    canonical = LAB_ALIASES.get(name.removesuffix(" %"))      # "HbA1c %" is HbA1c
+    excluded = _CHANGES_THE_TEST & set(name.split()) and canonical != "glucose_postprandial"
+    if canonical is None or excluded:
+        return name
+    return canonical
 
 
 def _get_range(canonical: str, gender: str = None, age: float | None = None) -> dict | None:
@@ -269,21 +285,34 @@ def flag_lab_values(lab_values: list[dict], gender: str = None, age=None) -> lis
                      if printed_dir else None)
 
         if ref is None:
-            # Unknown test — still report it but as informational
+            # Unknown test: informational, unless the lab's own range says it is abnormal.
+            severity = Severity.NORMAL
+            message = f"{test}: {numeric_val} {unit} — no ICMR reference range available"
+            source = "N/A"
+            if printed_dir in ("low", "high"):
+                lo, hi = lab.get("ref_low"), lab.get("ref_high")
+                printed = f"{lo}–{hi}" if lo is not None and hi is not None else (
+                    f"above {lo}" if lo is not None else f"up to {hi}")
+                severity = Severity.MODERATE
+                message = (f"{test}: {numeric_val} {unit} could not be graded against ICMR, but is "
+                           f"outside the lab's printed range ({printed} {unit}): {printed_dir}.")
+                source = "Lab's printed range"
             flags.append({
                 "test": test,
                 "value": numeric_val,
                 "unit": unit,
                 "canonical": canonical,
                 "normal_range": None,
-                "severity": Severity.NORMAL,
+                "severity": severity,
+                # Stays "unknown" so rules written for the ICMR-graded test cannot fire on it.
                 "direction": "unknown",
-                "message": f"{test}: {numeric_val} {unit} — no ICMR reference range available",
-                "source": "N/A",
+                "message": message,
+                "source": source,
                 "flag_type": "population_range",
                 "lab_range": lab_range,
                 "lab_direction": printed_dir,
                 "range_discordant": False,
+                "unmapped": True,
             })
             continue
 
@@ -293,6 +322,10 @@ def flag_lab_values(lab_values: list[dict], gender: str = None, age=None) -> lis
         critical_low = ref_data.get("critical_low")
         critical_high = ref_data.get("critical_high")
         source = ref_data.get("source", "ICMR")
+
+        basis = ref.get("basis")
+        if normalise_name(test) in _SAMPLE_NOT_STATED:
+            basis = f"{basis}; sample type not stated — graded as fasting"
 
         # Determine severity
         severity = Severity.NORMAL
@@ -351,7 +384,7 @@ def flag_lab_values(lab_values: list[dict], gender: str = None, age=None) -> lis
             "unit": unit,
             "canonical": canonical,
             "normal_range": {"min": low, "max": high, "unit": unit},
-            "range_basis": ref.get("basis"),
+            "range_basis": basis,
             "lab_range": lab_range,
             "lab_direction": printed_dir,
             "range_discordant": discordant,

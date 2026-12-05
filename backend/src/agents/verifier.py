@@ -226,7 +226,7 @@ def _numbers_in(text: str) -> set[float]:
 
 def _names_for(test: str) -> set[str]:
     """Every way this codebase knows of writing a test's name, plus the name as flagged."""
-    from src.flagging.risk_flagging import DIRECT_CANONICAL, LAB_ALIASES, _canonical_name
+    from src.flagging.risk_flagging import LAB_ALIASES, _canonical_name
     raw = (test or "").strip().lower()
     names = {raw, re.sub(r"\s*\(.*?\)\s*", " ", raw).strip(), raw.replace("_", " ")}
     try:
@@ -235,8 +235,7 @@ def _names_for(test: str) -> set[str]:
         canonical = None
     if canonical:
         names.add(canonical.replace("_", " "))
-        for table in (DIRECT_CANONICAL, LAB_ALIASES):
-            names.update(alias for alias, target in table.items() if target == canonical)
+        names.update(alias for alias, target in LAB_ALIASES.items() if target == canonical)
     return {n for n in names if len(n) >= 2}
 
 

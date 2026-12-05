@@ -288,6 +288,14 @@ async def run_orchestrator(
         )
     _log_step("extract_entities", {}, entities)
 
+    from src.ner.medical_ner import count_unread_result_lines
+    unread = count_unread_result_lines(truncated_text)
+    if unread:
+        accumulated_data["ingestion_warnings"].append(
+            f"{unread} line(s) in this document looked like lab results but were not read. "
+            "Check the original report: the flags below do not cover them."
+        )
+
     # De-identify BEFORE any text reaches Gemini (LLM02:2026 — Sensitive
     # Information Disclosure — see deidentification.py's module docstring
     # for the full redact-now/rehydrate-later flow). entities was extracted
