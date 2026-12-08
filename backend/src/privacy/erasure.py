@@ -7,7 +7,8 @@ Erase one patient from every store the backend owns, in the order that fails saf
   2. any extra stores the caller passes (the data platform passes the lake, see data/medlake/privacy.py),
      same rule: a failure stops the erasure before the database is touched;
   3. the audit entry (critical: an erasure that cannot be audited does not happen);
-  4. database rows: agent runs, model-call trace, outbox events, reports, the patient;
+  4. database rows: agent runs, model-call trace, finished upload jobs (they keep the patient id and
+     the original filename until pruned), outbox events, reports, the patient;
      plus a `patient.erased` tombstone event when analytics events are enabled.
 
 Used by DELETE /patient/{id}; behaviour there is unchanged.
@@ -17,7 +18,7 @@ from typing import Callable
 
 from sqlalchemy.orm import Session
 
-from src.db.models import AgentRun, LlmCall, Patient
+from src.db.models import AgentRun, LlmCall, Patient, UploadJob
 from src.jobs import analytics_events, outbox
 from src.security import audit
 from src.tools.history_store import delete_patient_history
@@ -63,9 +64,15 @@ def erase_patient(db: Session, patient_id: str, *, actor: str, role: str | None,
     if report_ids:
         db.query(AgentRun).filter(AgentRun.report_id.in_(report_ids)).delete(synchronize_session=False)
         db.query(LlmCall).filter(LlmCall.report_id.in_(report_ids)).delete(synchronize_session=False)
+    # Queued/running jobs are left alone: deleting one under a worker would not stop it, and the
+    # same race (an upload finishing after the erasure) already exists for reports.
+    detail_jobs = db.query(UploadJob).filter(UploadJob.patient_id == patient_id,
+                                             UploadJob.status.in_(("complete", "failed"))
+                                             ).delete(synchronize_session=False)
     outbox.delete_for_patient(db, patient_id)
     analytics_events.patient_erased(db, patient_id=patient_id)
     db.delete(patient)
     db.commit()
+    detail["upload_jobs_deleted"] = detail_jobs
     logger.warning("Patient record deleted: patient_id=%s by=%s", patient_id, actor)
     return detail

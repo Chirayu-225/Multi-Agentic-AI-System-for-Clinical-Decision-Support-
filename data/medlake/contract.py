@@ -74,13 +74,20 @@ _ENV_V = Draft202012Validator(ENVELOPE)
 _DATA_V = {k: Draft202012Validator(s) for k, s in DATA_SCHEMAS.items()}
 
 
+def _msg(where: str, e) -> str:
+    """Where and which rule failed, never the offending VALUE (it could be a raw identifier, and
+    reasons are kept in the quarantine table)."""
+    path = "/".join(str(p) for p in e.absolute_path) or "(root)"
+    return f"{where}: {path} fails {e.validator}"
+
+
 def validate(envelope) -> list[str]:
     if not isinstance(envelope, dict):
         return ["payload is not an object"]
-    errors = [f"envelope: {e.message}" for e in _ENV_V.iter_errors(envelope)]
+    errors = [_msg("envelope", e) for e in _ENV_V.iter_errors(envelope)]
     if errors:
         return errors
     v = _DATA_V.get((envelope["schema"], envelope["schema_version"]))
     if v is None:
         return [f"unknown schema {envelope['schema']} v{envelope['schema_version']}"]
-    return [f"data: {e.message}" for e in v.iter_errors(envelope["data"])]
+    return [_msg("data", e) for e in v.iter_errors(envelope["data"])]

@@ -120,3 +120,15 @@ def test_erasure_leaves_only_a_pseudonymous_tombstone(client, analytics_on):
     evs = _events()
     assert [k for k, *_ in evs] == ["patient.erased"]
     assert evs[0][3] == ae.pseudonym("p", "P001") and "P001" not in json.dumps(evs[0][4])
+
+
+def test_erasure_removes_finished_upload_jobs(client, monkeypatch):
+    from src.db.models import UploadJob
+    patch_used(monkeypatch, "chroma_store", lambda **k: None)
+    h = login(client, CLIN)
+    upload(client, h, report_id="a-9", patient_id="P001")
+    with SessionLocal() as db:
+        assert db.query(UploadJob).filter(UploadJob.patient_id == "P001").count() == 1
+    assert client.delete("/patient/P001", headers=h).status_code == 200
+    with SessionLocal() as db:
+        assert db.query(UploadJob).filter(UploadJob.patient_id == "P001").count() == 0

@@ -136,7 +136,9 @@ class Lake:
             if problems:
                 bad.append({"ingested_at": ingested_at, "source_outbox_id": rec.get("source_outbox_id"),
                             "kind": rec.get("kind"),
-                            "pseudo_patient_id": env.get("pseudo_patient_id") if isinstance(env, dict) else None,
+                            # only a well-formed pseudonym is kept as a column (erasure deletes by it)
+                            "pseudo_patient_id": (env.get("pseudo_patient_id") if isinstance(env, dict)
+                                                  and str(env.get("pseudo_patient_id", "")).startswith("p_") else None),
                             "reason": "; ".join(problems)[:1000], "payload": json.dumps(env, default=str)})
                 continue
             if env["idempotency_key"] in seen:

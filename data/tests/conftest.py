@@ -26,6 +26,7 @@ os.environ["ANALYTICS_PSEUDONYM_KEY"] = "data-tests-pseudonym-key-0123456789"
 os.environ["AUDIT_ENABLED"] = "true"
 os.environ["DBT_SEND_ANONYMOUS_USAGE_STATS"] = "false"
 os.environ["DO_NOT_TRACK"] = "1"
+os.environ["ANONYMIZED_TELEMETRY"] = "False"          # ChromaDB: no telemetry from tests
 os.environ.setdefault("JWT_SECRET", "test-jwt-secret-not-for-production-0123456789")
 
 # Heavy optional backend deps (ChromaDB, sentence-transformers, ...) are stubbed when absent,
