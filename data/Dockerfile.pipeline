@@ -1,0 +1,14 @@
+# Scheduled data pipeline: app outbox -> lake -> dbt -> gold. Build context: the repository root.
+FROM python:3.11-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DO_NOT_TRACK=1 DBT_SEND_ANONYMOUS_USAGE_STATS=false \
+    DATA_LAKE_DIR=/lake MEDSIGHT_SKIP_DOTENV=1
+COPY data/requirements-pipeline.txt /tmp/req.txt
+RUN pip install --no-cache-dir -r /tmp/req.txt && useradd --create-home --uid 10001 lake \
+    && mkdir -p /lake/gold && chown -R lake /lake
+# Source only: no .env, databases or backend/data. The pipeline reads the app's models and outbox.
+COPY backend/src /app/backend/src
+COPY data/medlake /app/data/medlake
+COPY data/dbt /app/data/dbt
+WORKDIR /app/data
+USER lake
+CMD ["python", "-m", "medlake.pipeline", "schedule"]

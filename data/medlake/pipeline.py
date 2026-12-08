@@ -2,13 +2,16 @@
 
     python -m medlake.pipeline run  --database-url postgresql://...   outbox -> lake -> dbt -> gold
     python -m medlake.pipeline demo                                    synthetic data, then run
+    python -m medlake.pipeline schedule [--once]                       run every PIPELINE_INTERVAL_SECONDS
 
 A run fails (exit code 1, plus an alert) if a step fails or if any event whose lake write failed is
 still waiting to be written.
 """
 import argparse
 import json
+import os
 import sys
+import time
 from datetime import datetime, timezone
 
 import pyarrow.parquet as pq
@@ -49,6 +52,8 @@ def check_freshness(max_hours: float | None = None, now: datetime | None = None)
     if not path.exists():
         raise Stale("no gold data has been exported yet")
     last = pq.ParquetFile(path).read().column("last_ingested_at").to_pylist()[0]
+    if last is None:                    # a new install: nothing has been ingested yet
+        return {"last_ingested_at": None, "age_hours": None, "limit_hours": max_hours}
     now = now or datetime.now(timezone.utc).replace(tzinfo=None)
     age = (now - last).total_seconds() / 3600
     if age > max_hours:
@@ -71,13 +76,31 @@ def run(database_url: str | None = None) -> dict:
     return out
 
 
+def schedule(database_url: str | None = None, *, every: float | None = None, once: bool = False) -> int:
+    """Run now and then every `every` seconds. A failed run has already alerted; try again sooner."""
+    every = float(os.getenv("PIPELINE_INTERVAL_SECONDS", "3600")) if every is None else every
+    while True:
+        try:
+            print(json.dumps(run(database_url), default=str), flush=True)
+            code = 0
+        except Exception as exc:  # noqa: BLE001 - the loop must survive a failed run
+            print(f"pipeline failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            code = 1
+        if once:
+            return code
+        time.sleep(every if code == 0 else min(every, 300))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("action", choices=["run", "demo"])
+    ap.add_argument("action", choices=["run", "demo", "schedule"])
+    ap.add_argument("--once", action="store_true", help="schedule: one run, then exit")
     ap.add_argument("--database-url")
     ap.add_argument("--patients", type=int, default=120)
     args = ap.parse_args(argv)
     url = args.database_url
+    if args.action == "schedule":
+        return schedule(url, once=args.once)
     if args.action == "demo":
         from pathlib import Path
         from synthetic.generator import default_db_url, generate

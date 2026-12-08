@@ -155,6 +155,10 @@ def main(argv=None) -> int:
     except NothingToErase:
         print("Nothing to erase: neither the app database nor the lake holds this patient id.", file=sys.stderr)
         return 1
+    except ImportError as exc:       # e.g. the pipeline container, which has no ChromaDB
+        print(f"This environment cannot erase from the app's stores ({exc.name} is not installed). Nothing was "
+              "deleted. Use DELETE /patient/{id} in the app; the pipeline then erases the lake.", file=sys.stderr)
+        return 1
     print(json.dumps(detail, default=str))
     return 0
 

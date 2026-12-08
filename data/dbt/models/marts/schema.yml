@@ -36,9 +36,11 @@ models:
   - name: mart_data_health
     columns:
       - name: loinc_mapped_pct
-        tests: [not_null]
+        tests:
+          - not_null: {config: {where: "results > 0"}}
       - name: last_ingested_at
-        tests: [not_null]
+        tests:
+          - not_null: {config: {where: "events > 0"}}
   - name: mart_unmapped_tests
     columns:
       - name: results

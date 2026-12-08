@@ -1,0 +1,14 @@
+# Minimal set for the pipeline container (outbox -> lake -> dbt -> gold). Same pins as
+# requirements.txt; SQLAlchemy and psycopg2 as in backend/requirements.txt.
+duckdb==2.0.1
+dbt-core==1.10.8
+dbt-duckdb==1.11.1
+dbt-adapters==1.16.3
+dbt-common==1.27.1
+pyiceberg[pyarrow,sql-sqlite,pyiceberg-core]==0.12.0
+pyiceberg-core==0.10.1
+pyarrow==21.0.0
+jsonschema==4.26.0
+numpy==1.26.4
+sqlalchemy==2.0.30
+psycopg2-binary==2.9.9
