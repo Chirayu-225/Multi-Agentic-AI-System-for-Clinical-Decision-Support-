@@ -66,7 +66,7 @@ All screenshots use synthetic data: the patient, patient ID and report file show
 Med2/
 ├─ README.md                  this file (the only README)
 ├─ CLAUDE.md                  guidance for Claude Code working in this repo
-├─ docker-compose.yml         backend + frontend (nginx) + PostgreSQL (+ dashboard, profile data)
+├─ docker-compose.yml         backend + frontend (nginx) + PostgreSQL (+ pipeline and dashboard, profile data)
 ├─ docs/                      DESIGN, SAFETY (hazard log), SECURITY (threat model), EVAL_RESULTS
 ├─ samples/                   example lab reports for trying the upload (git-ignored)
 ├─ .github/workflows/         CI: tests, eval gate, bandit, pip-audit, npm audit, gitleaks
@@ -231,8 +231,10 @@ flowchart LR
 
 - **Events.** With `ENABLE_ANALYTICS_EVENTS=true` and `ANALYTICS_PSEUDONYM_KEY` set, the app writes
   analytics events into its existing outbox in the same transaction as the data (off by default).
-  Ids are replaced by keyed pseudonyms. The consumer appends them to Iceberg idempotently, so
-  at-least-once delivery gives exactly-once results.
+  Ids are replaced by keyed pseudonyms, and test names and units are sent only if they are on a fixed
+  list (otherwise `UNMAPPED`). The consumer appends them to Iceberg idempotently, so at-least-once
+  delivery gives exactly-once results. A pipeline run fails, with an alert, while any event whose
+  lake write failed is still waiting.
 - **Lab results (silver).** One row per test per report, mapped to LOINC (with an unmapped bucket),
   converted to one unit per test, with a real report date.
 - **Versioned ranges.** Every version of the ICMR ranges is kept with `valid_from`/`valid_to`. Each
@@ -242,10 +244,46 @@ flowchart LR
 - **Gold.** Clinician edit rate, verifier failures and cost by prompt version and model; cost and
   tokens per report; upload-to-approval median/p95; job retries and dead jobs; data health;
   baseline-deviation features from past visits only (a test proves there is no leakage).
-- **Erasure.** `python -m medlake.privacy erase` removes a patient from the app database, ChromaDB and
-  every part of the lake (old Iceberg snapshots and files, the DuckDB file), then writes the audit entry.
+- **Erasure.** `python -m medlake.privacy erase` removes a patient in this order: ChromaDB, the lake
+  (old Iceberg snapshots and files, the DuckDB file), then the audit entry, which is written **before**
+  the database rows are deleted; a second lake sweep and a rebuild follow. If a step fails, the
+  failure is audited too. A patient already gone from the app database is erased from the lake alone.
+  `DELETE /patient/{id}` in the app writes a tombstone (whenever the key is set) that the next pipeline
+  run applies to the lake. Erased pseudonyms stay on a suppression list in the lake, so replaying an
+  old export cannot restore them, and a patient id registered again is left out of analytics.
 
-**Run it** (Windows Command Prompt, the backend's venv, from the repo root):
+**Turn events on.** Two settings, both off or empty by default (listed in `backend/.env.example`):
+
+| Setting | Value |
+|---|---|
+| `ENABLE_ANALYTICS_EVENTS` | `true` |
+| `ANALYTICS_PSEUDONYM_KEY` | a long random secret: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+
+- App run locally: put both in `backend\.env`.
+- Pipeline and erase command run locally: they do **not** read `backend\.env`. Set the key in the same
+  Command Prompt first: `set ANALYTICS_PSEUDONYM_KEY=<the same value>`.
+- Docker Compose: put both in the `.env` next to `docker-compose.yml`.
+
+The key must be **identical** for the app, the pipeline and the erase command, and must **never
+change** once events have been written: rows written under another key cannot be found or erased.
+
+**Docker Compose** (needs `--profile data`; without it the pipeline and dashboard are not started.
+The root `.env` also needs `POSTGRES_PASSWORD`, `GEMINI_API_KEY` and `JWT_SECRET`):
+
+```cmd
+docker compose --profile data up --build -d
+```
+
+The `pipeline` service runs every `PIPELINE_INTERVAL_SECONDS` (default 3600) and the `dashboard`
+(`http://127.0.0.1:8501`) starts after its first gold export. The lake lives in Docker volumes,
+separate from `data\.lake`. Erase with `DELETE /patient/{id}` in the app. For a patient who is gone
+from the app but still in the lake:
+
+```cmd
+docker compose --profile data run --rm pipeline python -m medlake.privacy erase --patient-id P001 --actor you
+```
+
+**Run it locally** (Windows Command Prompt, the backend's venv, from the repo root):
 
 ```cmd
 backend\med\Scripts\activate
@@ -264,10 +302,10 @@ drains the outbox into the lake, runs `dbt build` and exports the gold tables. T
 | `python -m medlake.pipeline run --database-url <app db>` | real outbox -> lake -> dbt -> gold -> freshness check |
 | `python -m medlake.ranges apply --json new.json --effective 2026-07-01` | new range version + backfill |
 | `python -m medlake.replay export\|load\|rebuild events.jsonl` | move events between lake and JSONL |
-| `python -m medlake.privacy erase --patient-id P001 --actor you --database-url <app db>` | erase everywhere |
+| `python -m medlake.privacy erase --patient-id P001 --actor you --database-url <app db>` | erase everywhere (needs the key) |
+| `python -m medlake.pipeline schedule` | `run` repeatedly, every `PIPELINE_INTERVAL_SECONDS` |
 | `dagster dev -m orchestration.definitions` | the hourly job in the Dagster UI (copy `orchestration\dagster.yaml` to `DAGSTER_HOME`) |
 | `python -m pytest tests -q` | the data tests (offline, synthetic) |
-| `docker-compose --profile data up dashboard` | the dashboard as a container, reading `data\.lake\gold` |
 
 Settings: `DATA_LAKE_DIR` (default `data\.lake`), `MEDLAKE_FRESHNESS_HOURS` (default 26),
 `ALERT_WEBHOOK_URL` (https only, optional). The dashboard shows aggregates only: it can read nothing
