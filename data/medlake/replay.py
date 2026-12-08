@@ -5,7 +5,8 @@
     python -m medlake.replay rebuild events.jsonl     drop bronze, then load (recover / re-ingest)
 
 A JSONL line is one event envelope (the contract in medlake/contract.py). Loading the same file
-twice changes nothing: bronze deduplicates on idempotency_key.
+twice changes nothing: bronze deduplicates on idempotency_key. Events of erased patients are dropped
+(the lake's suppression list), so an export taken before an erasure cannot bring them back.
 """
 import argparse
 import json
@@ -24,7 +25,7 @@ def export(lake: Lake, path: Path) -> int:
 
 
 def load(lake: Lake, path: Path, batch: int = 1000) -> dict:
-    totals = {"written": 0, "duplicates": 0, "quarantined": 0}
+    totals = {"written": 0, "duplicates": 0, "quarantined": 0, "suppressed": 0}
     buf: list[dict] = []
 
     def flush():

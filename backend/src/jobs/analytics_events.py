@@ -261,9 +261,10 @@ def job_finished(db: Session, *, job_id: str, status: str) -> None:
 
 
 def patient_erased(db: Session, *, patient_id: str) -> None:
-    """Tombstone, so the lake deletes the patient too. Stored under the PSEUDONYM: the outbox row
-    outlives the patient's other rows until it is consumed and pruned."""
-    if not enabled():
+    """Tombstone, so the lake deletes the patient too. Written whenever a pseudonym key exists, even
+    with events switched off: the lake may hold rows from when they were on. Stored under the
+    PSEUDONYM: the outbox row outlives the patient's other rows until it is consumed and pruned."""
+    if not os.getenv("ANALYTICS_PSEUDONYM_KEY"):
         return
     p = pseudonym("p", patient_id)
     outbox.add(db, kind=PATIENT_ERASED, report_id="erasure", patient_id=p,

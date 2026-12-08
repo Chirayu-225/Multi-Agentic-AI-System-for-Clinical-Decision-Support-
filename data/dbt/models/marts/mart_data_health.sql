@@ -17,7 +17,8 @@ e as (
            max(occurred_at) as last_event_at
     from {{ ref('stg_events') }}
 ),
-raw_e as (select count(*) as raw_events from {{ source('raw', 'events') }}),
+raw_e as (select count(*) as raw_events from {{ source('raw', 'events') }}
+          where {{ not_erased('pseudo_patient_id') }}),
 q as (select count(*) as quarantined_events from {{ source('raw', 'quarantine') }})
 select
     r.results, r.mapped_results, r.results - r.mapped_results as unmapped_results,

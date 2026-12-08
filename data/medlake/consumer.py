@@ -5,7 +5,8 @@ At-least-once becomes exactly-once results because the append drops idempotency 
 bronze (and silver deduplicates again). A crash after the append but before mark_done means the
 batch is claimed again after the lease and written as duplicates -> dropped.
 
-patient.erased tombstones are applied (rows deleted, history purged) and not stored.
+patient.erased tombstones are applied (pseudonym added to the suppression list, rows deleted,
+history purged) before the batch is appended, and are not stored.
 
 A failed lake write is never given up on: the events stay pending with a growing backoff (an event
 the lake cannot accept at all is quarantined, not failed). `unfinished` in the result counts events
@@ -41,7 +42,8 @@ def consume(session_factory, lake: Lake, *, batch_size: int = 500, lease_seconds
             _fail_after_append: bool = False) -> dict:
     from src.jobs import analytics_events as ae, outbox
 
-    totals = {"claimed": 0, "written": 0, "duplicates": 0, "quarantined": 0, "erased_rows": 0, "failed": 0}
+    totals = {"claimed": 0, "written": 0, "duplicates": 0, "quarantined": 0, "erased_rows": 0, "suppressed": 0,
+              "failed": 0}
     for _ in range(max_batches):
         db = session_factory()
         try:
@@ -53,12 +55,13 @@ def consume(session_factory, lake: Lake, *, batch_size: int = 500, lease_seconds
                 tombstones = [e for e in events if e["kind"] == ae.PATIENT_ERASED]
                 records = [{"payload": e["payload"], "source_outbox_id": e["id"], "kind": e["kind"]}
                            for e in events if e["kind"] != ae.PATIENT_ERASED]
-                res = lake.append_events(records)
                 for e in tombstones:
+                    lake.suppress(e["patient_id"])
                     totals["erased_rows"] += lake.delete_patient(e["patient_id"])
+                res = lake.append_events(records)
                 if _fail_after_append:                       # test hook: crash before mark_done
                     raise RuntimeError("injected crash after append")
-                for k in ("written", "duplicates", "quarantined"):
+                for k in ("written", "duplicates", "quarantined", "suppressed"):
                     totals[k] += res[k]
                 for e in events:
                     outbox.mark_done(db, e["id"])

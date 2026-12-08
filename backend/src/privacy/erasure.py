@@ -9,7 +9,7 @@ Erase one patient from every store the backend owns, in the order that fails saf
   3. the audit entry (critical: an erasure that cannot be audited does not happen);
   4. database rows: agent runs, model-call trace, finished upload jobs (they keep the patient id and
      the original filename until pruned), outbox events, reports, the patient;
-     plus a `patient.erased` tombstone event when analytics events are enabled.
+     plus a `patient.erased` tombstone event whenever ANALYTICS_PSEUDONYM_KEY is set.
 
 Used by DELETE /patient/{id}; behaviour there is unchanged.
 """

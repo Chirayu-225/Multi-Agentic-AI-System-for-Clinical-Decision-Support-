@@ -20,3 +20,5 @@ sources:
         description: reference.icmr_ranges - SCD2 versions of the ICMR ranges.
       - name: flag_changes
         description: audit.flag_changes - what each range backfill changed.
+      - name: erased_patients
+        description: audit.erased_patients - hashes of erased pseudonyms; their rows are excluded.

@@ -10,13 +10,20 @@ Order (fails safe, like the app's own erasure in backend/src/privacy/erasure.py,
   4. database rows, then a second lake sweep in case the consumer ingested an event for the
      patient between steps 2 and 4, then a warehouse rebuild so aggregates no longer count them.
 
-The lake only holds the keyed pseudonym, so this needs ANALYTICS_PSEUDONYM_KEY to find the rows.
+The lake only holds the keyed pseudonym, so this needs ANALYTICS_PSEUDONYM_KEY to find the rows
+(the same key the app used: a different one finds nothing). The pseudonym goes on the lake's
+suppression list, so nothing for it is ingested or replayed again - also if the same patient id is
+registered anew.
+
+Lake-only erasure: a patient already gone from the app database but still in the lake is erased
+from the lake (and audited). NothingToErase means neither holds anything.
 What is NOT erased, by design: the audit log (append-only, ids and counts only; editing it would
 break the chain) and free pages inside database files (run VACUUM on SQLite/Postgres for that).
 """
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 
 import duckdb
@@ -34,12 +41,8 @@ def purge_warehouse(pseudo: str, db: Path | None = None) -> int:
         return 0
     con = duckdb.connect(str(db))
     try:
-        tables = con.execute(
-            "select c.table_schema, c.table_name from information_schema.columns c "
-            "join information_schema.tables t using (table_schema, table_name) "
-            "where c.column_name = 'pseudo_patient_id' and t.table_type = 'BASE TABLE'").fetchall()
         n = 0
-        for schema, table in tables:
+        for schema, table in _patient_tables(con):
             sql = f'delete from "{schema}"."{table}" where pseudo_patient_id = ?'   # nosec B608 - names from information_schema
             n += con.execute(sql,
                              [pseudo]).fetchone()[0]
@@ -63,9 +66,33 @@ def purge_warehouse(pseudo: str, db: Path | None = None) -> int:
     return n
 
 
+class NothingToErase(Exception):
+    """Neither the app database nor the lake holds anything for this patient id."""
+
+
+def warehouse_rows(pseudo: str, db: Path | None = None) -> int:
+    db = Path(db or duckdb_path())
+    if not db.exists():
+        return 0
+    con = duckdb.connect(str(db), read_only=True)
+    try:
+        return sum(con.execute(f'select count(*) from "{s}"."{t}" where pseudo_patient_id = ?',   # nosec B608
+                               [pseudo]).fetchone()[0] for s, t in _patient_tables(con))
+    finally:
+        con.close()
+
+
+def _patient_tables(con) -> list[tuple[str, str]]:
+    return con.execute(
+        "select c.table_schema, c.table_name from information_schema.columns c "
+        "join information_schema.tables t using (table_schema, table_name) "
+        "where c.column_name = 'pseudo_patient_id' and t.table_type = 'BASE TABLE'").fetchall()
+
+
 def lake_eraser(lake: Lake):
     def erase(patient_id: str) -> int:
         p = pseudonym("p", patient_id)
+        lake.suppress(p)
         return lake.delete_patient(p) + purge_warehouse(p)
     return erase
 
@@ -73,17 +100,23 @@ def lake_eraser(lake: Lake):
 def erase_patient_everywhere(patient_id: str, *, actor: str, role: str = "admin", lake: Lake | None = None,
                              rebuild: bool = True) -> dict:
     """Requires use_backend() first. Returns the per-store counts recorded in the audit entry."""
+    from src.db.models import Patient
     from src.db.session import SessionLocal
-    from src.privacy.erasure import erase_patient
 
+    if not os.getenv("ANALYTICS_PSEUDONYM_KEY"):
+        raise RuntimeError("ANALYTICS_PSEUDONYM_KEY is not set: the lake rows cannot be found. Nothing was deleted.")
     lake = lake or Lake()
     db = SessionLocal()
     try:
-        detail = erase_patient(db, patient_id, actor=actor, role=role,
-                               extra_erasers={"lake_rows_deleted": lake_eraser(lake)})
+        if db.get(Patient, patient_id) is None:
+            detail = _erase_lake_only(patient_id, actor=actor, role=role, lake=lake)
+        else:
+            from src.privacy.erasure import erase_patient     # needs ChromaDB, unlike the lake-only path
+            detail = erase_patient(db, patient_id, actor=actor, role=role,
+                                   extra_erasers={"lake_rows_deleted": lake_eraser(lake)})
+            detail["lake_rows_deleted_after_commit"] = lake_eraser(lake)(patient_id)
     finally:
         db.close()
-    detail["lake_rows_deleted_after_commit"] = lake_eraser(lake)(patient_id)
     if rebuild:
         from medlake import warehouse
         try:
@@ -91,6 +124,19 @@ def erase_patient_everywhere(patient_id: str, *, actor: str, role: str = "admin"
             detail["warehouse_rebuilt"] = True
         except Exception as exc:  # noqa: BLE001 - the erasure itself is complete; say the rebuild is not
             detail["warehouse_rebuilt"] = f"failed: {type(exc).__name__}"
+    return detail
+
+
+def _erase_lake_only(patient_id: str, *, actor: str, role: str, lake: Lake) -> dict:
+    """The app no longer has this patient (it clears ChromaDB before its own rows), the lake does."""
+    from src.security import audit
+
+    p = pseudonym("p", patient_id)
+    if not lake.count_patient(p) + warehouse_rows(p):
+        raise NothingToErase(patient_id)
+    detail = {"lake_only": True, "lake_rows_deleted": lake_eraser(lake)(patient_id)}
+    audit.record(actor=actor, role=role, action="patient.delete", resource=f"patient:{patient_id}",
+                 critical=True, detail=detail)
     return detail
 
 
@@ -104,8 +150,12 @@ def main(argv=None) -> int:
     e.add_argument("--no-rebuild", action="store_true")
     args = ap.parse_args(argv)
     use_backend(args.database_url)
-    print(json.dumps(erase_patient_everywhere(args.patient_id, actor=args.actor, rebuild=not args.no_rebuild),
-                     default=str))
+    try:
+        detail = erase_patient_everywhere(args.patient_id, actor=args.actor, rebuild=not args.no_rebuild)
+    except NothingToErase:
+        print("Nothing to erase: neither the app database nor the lake holds this patient id.", file=sys.stderr)
+        return 1
+    print(json.dumps(detail, default=str))
     return 0
 
 

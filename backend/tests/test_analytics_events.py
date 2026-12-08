@@ -133,3 +133,14 @@ def test_erasure_removes_finished_upload_jobs(client, monkeypatch):
     assert client.delete("/patient/P001", headers=h).status_code == 200
     with SessionLocal() as db:
         assert db.query(UploadJob).filter(UploadJob.patient_id == "P001").count() == 0
+
+
+def test_erasure_writes_the_tombstone_even_with_events_switched_off(client, monkeypatch):
+    monkeypatch.setenv("ENABLE_ANALYTICS_EVENTS", "false")
+    monkeypatch.setenv("ANALYTICS_PSEUDONYM_KEY", KEY)
+    patch_used(monkeypatch, "chroma_store", lambda **k: None)
+    h = login(client, CLIN)
+    upload(client, h, report_id="a-10", patient_id="P001")
+    assert _events() == []
+    assert client.delete("/patient/P001", headers=h).status_code == 200
+    assert [(k, pid) for k, _, _, pid, _ in _events()] == [("patient.erased", ae.pseudonym("p", "P001"))]

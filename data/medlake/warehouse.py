@@ -18,7 +18,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from medlake.config import DASHBOARD_MARTS, DBT_DIR, duckdb_path, gold_dir, lake_dir
-from medlake.lake import EVENTS, FLAG_CHANGES, QUARANTINE, RANGES, Lake
+from medlake.lake import EVENTS, FLAG_CHANGES, QUARANTINE, RANGES, SUPPRESSED, Lake
 
 
 class BuildFailed(RuntimeError):
@@ -36,6 +36,7 @@ def load_raw(lake: Lake, db_path: Path | None = None) -> dict:
         "quarantine": lake.read(QUARANTINE, fields=("ingested_at", "kind", "reason")),
         "icmr_ranges": lake.read(RANGES),
         "flag_changes": lake.read(FLAG_CHANGES),
+        "erased_patients": lake.read(SUPPRESSED),
     }
     con = duckdb.connect(str(db_path or duckdb_path()))
     try:

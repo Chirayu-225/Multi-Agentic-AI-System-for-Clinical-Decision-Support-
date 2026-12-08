@@ -4,11 +4,14 @@
   bronze.quarantine      envelopes that failed the contract, with the reason
   reference.icmr_ranges  SCD2 versions of the ICMR reference ranges (see ranges.py)
   audit.flag_changes     what each range backfill changed (see ranges.py)
+  audit.erased_patients  suppression list: a hash of every erased pseudonym; nothing for them is
+                         ingested again, whether it comes from the outbox or a replayed export
 
 Appends are atomic Iceberg commits. Erasure = row delete + expiring every older snapshot + removing
 every file no longer referenced by the current snapshot, so deleted rows do not survive in old
 data files or manifests (Iceberg keeps them for time travel otherwise).
 """
+import hashlib
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +31,7 @@ from medlake.config import lake_dir
 
 EVENTS, QUARANTINE, RANGES, FLAG_CHANGES = ("bronze.events", "bronze.quarantine",
                                             "reference.icmr_ranges", "audit.flag_changes")
+SUPPRESSED = "audit.erased_patients"
 
 EVENTS_SCHEMA = Schema(
     NestedField(1, "event_id", StringType(), required=True),
@@ -83,6 +87,16 @@ FLAG_CHANGES_SCHEMA = Schema(
     NestedField(10, "new_range_id", StringType(), required=False),
 )
 
+# The hash, not the pseudonym: after erasure the lake holds nothing that links to the old rows.
+SUPPRESSED_SCHEMA = Schema(
+    NestedField(1, "pseudo_hash", StringType(), required=True),
+    NestedField(2, "erased_at", TimestampType(), required=True),
+)
+
+
+def pseudo_hash(pseudo_patient_id: str) -> str:
+    return hashlib.sha256(pseudo_patient_id.encode()).hexdigest()
+
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -102,7 +116,8 @@ class Lake:
         for ns in ("bronze", "reference", "audit"):
             self.catalog.create_namespace_if_not_exists(ns)
         self._specs = {EVENTS: (EVENTS_SCHEMA, EVENTS_SPEC), QUARANTINE: (QUARANTINE_SCHEMA, None),
-                       RANGES: (RANGES_SCHEMA, None), FLAG_CHANGES: (FLAG_CHANGES_SCHEMA, None)}
+                       RANGES: (RANGES_SCHEMA, None), FLAG_CHANGES: (FLAG_CHANGES_SCHEMA, None),
+                       SUPPRESSED: (SUPPRESSED_SCHEMA, None)}
 
     def table(self, name: str):
         schema, spec = self._specs[name]
@@ -116,6 +131,16 @@ class Lake:
         kw = {"row_filter": row_filter} if row_filter is not None else {}
         return t.scan(selected_fields=fields, **kw).to_arrow()
 
+    # ── suppression list ───────────────────────────────────────────────────────
+    def suppressed(self) -> set[str]:
+        return set(self.read(SUPPRESSED, fields=("pseudo_hash",)).column(0).to_pylist())
+
+    def suppress(self, pseudo_patient_id: str) -> None:
+        h = pseudo_hash(pseudo_patient_id)
+        if h not in self.suppressed():
+            t = self.table(SUPPRESSED)
+            t.append(pa.Table.from_pylist([{"pseudo_hash": h, "erased_at": utcnow()}], schema=t.schema().as_arrow()))
+
     # ── bronze ─────────────────────────────────────────────────────────────────
     def existing_keys(self, keys: set[str]) -> set[str]:
         if not keys:
@@ -128,8 +153,13 @@ class Lake:
         Idempotent: keys already in bronze (or repeated in the batch) are dropped. One commit."""
         ingested_at = ingested_at or utcnow()
         good, bad, seen = [], [], set()
+        erased, suppressed = self.suppressed(), 0
         for rec in records:
             env = rec.get("payload")
+            pid = env.get("pseudo_patient_id") if isinstance(env, dict) else None
+            if erased and isinstance(pid, str) and pseudo_hash(pid) in erased:
+                suppressed += 1
+                continue
             problems = contract.validate(env)
             if not problems and rec.get("kind") and rec["kind"] != env["schema"]:
                 problems = [f"outbox kind {rec['kind']} != envelope schema {env['schema']}"]
@@ -160,10 +190,14 @@ class Lake:
         if bad:
             q = self.table(QUARANTINE)
             q.append(pa.Table.from_pylist(bad, schema=q.schema().as_arrow()))
-        return {"written": len(rows), "duplicates": len(records) - len(rows) - len(bad),
-                "quarantined": len(bad)}
+        return {"written": len(rows), "duplicates": len(records) - len(rows) - len(bad) - suppressed,
+                "quarantined": len(bad), "suppressed": suppressed}
 
     # ── erasure ────────────────────────────────────────────────────────────────
+    def count_patient(self, pseudo_patient_id: str) -> int:
+        return sum(self.read(name, EqualTo("pseudo_patient_id", pseudo_patient_id), ("pseudo_patient_id",)).num_rows
+                   for name in (EVENTS, QUARANTINE, FLAG_CHANGES))
+
     def delete_patient(self, pseudo_patient_id: str) -> int:
         """Delete every row for this pseudonym in every table, then purge old snapshots and files.
         Returns the number of rows deleted."""
