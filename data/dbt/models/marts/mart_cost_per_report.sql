@@ -3,7 +3,7 @@ select
     date_trunc('month', analysed_at)::date               as month,
     summarizer_prompt_version                            as prompt_version,
     count(*)                                             as reports,
-    round(avg(cost_usd), 6)                              as avg_cost_usd,
+    round(avg(cost_usd), 8)                              as avg_cost_usd,
     round(quantile_cont(cost_usd, 0.5), 6)               as median_cost_usd,
     round(quantile_cont(cost_usd, 0.95), 6)              as p95_cost_usd,
     round(avg(input_tokens), 1)                          as avg_input_tokens,

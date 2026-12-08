@@ -10,7 +10,7 @@ select
     count(*) filter (where attempt > 1)                   as retry_calls,
     sum(input_tokens)                                     as input_tokens,
     sum(output_tokens)                                    as output_tokens,
-    round(sum(cost_usd), 6)                               as cost_usd,
+    round(sum(cost_usd), 8)                               as cost_usd,
     quantile_cont(latency_ms, 0.5)                        as latency_p50_ms,
     quantile_cont(latency_ms, 0.95)                       as latency_p95_ms
 from {{ ref('stg_llm_calls') }}
