@@ -22,7 +22,7 @@ def test_loinc_mapping_and_unmapped_bucket(use_built):
         root, "select distinct canonical, loinc_code from silver.fct_lab_results where is_mapped")}
     assert codes["hemoglobin"] == "718-7" and codes["glucose_fasting"] == "1558-6" and codes["hba1c"] == "4548-4"
     unmapped = sql(root, "select distinct canonical from silver.fct_lab_results where not is_mapped")
-    assert unmapped and all(r["canonical"] in {"serum zylophase", "anti xyz index", "blood urea"} for r in unmapped)
+    assert [r["canonical"] for r in unmapped] == ["unmapped"]      # unknown names never reach the lake
     h = sql(root, "select * from gold.mart_data_health")[0]
     assert h["loinc_mapped_pct"] == pytest.approx(h["mapped_results"] / h["results"], abs=1e-4)
     assert h["unmapped_results"] == len(sql(root, "select 1 from silver.fct_lab_results where not is_mapped"))

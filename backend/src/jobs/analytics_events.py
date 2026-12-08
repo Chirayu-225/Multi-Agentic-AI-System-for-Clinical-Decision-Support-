@@ -12,8 +12,10 @@ up. When enabled, ANALYTICS_PSEUDONYM_KEY must also be set: payloads carry keyed
 (HMAC-SHA256) instead of patient and report ids, and without the key nothing is emitted - there is
 no fallback key.
 
-Payloads hold no names, filenames, report text or raw ids. They do hold report dates, coarse age,
-sex and lab values (pseudonymous, not anonymous): the lake is an internal store.
+Payloads hold no names, filenames, report text or raw ids. Text read from a report is never copied:
+test names and units are sent only if they are on the fixed lists below (KNOWN_TESTS, KNOWN_UNITS),
+otherwise as the literal "UNMAPPED". They do hold report dates, coarse age, sex and the values of
+known tests (pseudonymous, not anonymous): the lake is an internal store.
 
 Emission never fails the caller: building a payload is wrapped, and a problem is logged and the
 event skipped.
@@ -22,8 +24,9 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from sqlalchemy.orm import Session
 
@@ -40,6 +43,50 @@ KINDS = (REPORT_ANALYSED, REVIEW_DECIDED, LLM_CALL, JOB_FINISHED, PATIENT_ERASED
 SCHEMA_VERSION = 1
 
 _warned_no_key = False
+
+UNMAPPED = "UNMAPPED"
+
+# Test names that may be sent: the ICMR-graded keys plus the other tests the data platform maps to
+# LOINC (data/dbt/seeds/loinc_map.csv; a data test keeps the two in step).
+KNOWN_TESTS = frozenset({
+    "hemoglobin", "hba1c", "glucose_fasting", "glucose_postprandial", "creatinine", "wbc", "platelets",
+    "sodium", "potassium", "total_bilirubin", "alt", "ast", "tsh",
+    "vitamin d 25 oh", "25 oh vitamin d", "serum ferritin", "ferritin", "total cholesterol",
+    "triglycerides", "hdl cholesterol",
+})
+
+# Unit spellings that may be sent, matched ignoring case and spaces.
+KNOWN_UNITS = (
+    "g/dL", "gm/dL", "g/L", "mg/dL", "µg/dL", "ug/dL", "ng/mL", "pg/mL", "mmol/L", "µmol/L", "umol/L",
+    "mmol/mol", "mEq/L", "U/L", "IU/L", "mIU/L", "µIU/mL", "uIU/mL", "%", "ratio", "fL", "pg",
+    "cells/mcL", "cells/µL", "cells/uL", "cells/cumm", "cells/mm3", "/cumm", "/µL", "/uL",
+    "10^3/µL", "10^3/uL", "x10^3/µL", "x10^3/uL", "thou/µL", "thou/uL", "thou/cumm",
+    "lakh/µL", "lakh/uL", "lakh/cumm", "lakhs/µL", "lakhs/uL", "lakhs/cumm",
+)
+
+
+def _unit_lookup(unit: str) -> str:
+    return "".join(unit.split()).lower().replace("\u03bc", "\u00b5")      # Greek mu -> micro sign
+
+
+_UNITS = {_unit_lookup(u): u for u in KNOWN_UNITS}
+
+
+def _known_unit(unit) -> str:
+    """The listed spelling of a unit, "" when there is none, otherwise UNMAPPED."""
+    text = str(unit or "").strip()
+    return _UNITS.get(_unit_lookup(text), UNMAPPED) if text else ""
+
+
+def _known_date(value) -> str | None:
+    """report_date is free text from the upload form: send it only if it is a real YYYY-MM-DD."""
+    text = str(value or "")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return None
+    try:
+        return date.fromisoformat(text).isoformat()
+    except ValueError:
+        return None
 
 
 def enabled() -> bool:
@@ -99,12 +146,11 @@ def _num(v):
 
 # ── Producers ──────────────────────────────────────────────────────────────────
 
-def report_analysed(db: Session, *, report, run=None, uploaded_at: datetime | None = None, redact=None) -> None:
-    """One per analysed report. `run` is its AgentRun (model, prompt versions, tokens);
-    `redact` (optional) scrubs identifiers from raw test names."""
+def report_analysed(db: Session, *, report, run=None, uploaded_at: datetime | None = None) -> None:
+    """One per analysed report. `run` is its AgentRun (model, prompt versions, tokens)."""
     def build():
         from src.flagging.demographics import normalize_age, normalize_sex
-        from src.flagging.risk_flagging import flag_lab_values, normalize_severity
+        from src.flagging.risk_flagging import _canonical_name, flag_lab_values, normalize_severity
 
         entities = report.entities or {}
         pat = entities.get("patient", {}) or {}
@@ -115,14 +161,17 @@ def report_analysed(db: Session, *, report, run=None, uploaded_at: datetime | No
             flags = flag_lab_values([lab], gender, age_raw)
             f = flags[0] if flags else {}
             sev = normalize_severity(f.get("severity")) if f else None
-            name = str(lab.get("test", ""))
+            canonical = _canonical_name(str(lab.get("test", "")))
+            known = canonical in KNOWN_TESTS
+            name = canonical if known else UNMAPPED
             results.append({
-                "test": redact(name) if redact else name,
-                "canonical": f.get("canonical"),
-                "value": _num(lab.get("value")),
-                "unit": lab.get("unit") or "",
-                "ref_low": _num(lab.get("ref_low")),
-                "ref_high": _num(lab.get("ref_high")),
+                "test": name,
+                "canonical": name,
+                # An unknown "test" may be any line of the report (a phone number, say): no numbers.
+                "value": _num(lab.get("value")) if known else None,
+                "unit": _known_unit(lab.get("unit")),
+                "ref_low": _num(lab.get("ref_low")) if known else None,
+                "ref_high": _num(lab.get("ref_high")) if known else None,
                 "app_severity": sev.value if sev else None,
                 "app_direction": f.get("direction"),
                 "unmapped": bool(f.get("unmapped", False)) if f else None,
@@ -130,7 +179,7 @@ def report_analysed(db: Session, *, report, run=None, uploaded_at: datetime | No
         ver = report.verification or {}
         return _envelope(REPORT_ANALYSED, f"{REPORT_ANALYSED}:{pseudonym('r', report.id)}", report.created_at or datetime.utcnow(),
                          pseudonym("p", report.patient_id), pseudonym("r", report.id), {
-            "report_date": report.report_date or None,
+            "report_date": _known_date(report.report_date),
             "uploaded_at": _iso(uploaded_at),
             "analysed_at": _iso(datetime.utcnow()),
             "source_type": report.source_type,

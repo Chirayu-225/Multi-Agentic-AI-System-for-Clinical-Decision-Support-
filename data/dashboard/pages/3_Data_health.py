@@ -32,7 +32,13 @@ if fc.empty:
 else:
     st.dataframe(fc, hide_index=True, width="stretch")
 
-st.subheader("Unmapped test names (seen at least twice)")
-st.dataframe(queries.unmapped_tests(), hide_index=True, width="stretch")
+st.subheader("Unmapped tests")
+u = queries.unmapped_tests()
+if not u.empty:
+    u = u.iloc[0]
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Unmapped results", f"{int(u['unmapped_results']):,}")
+    c2.metric("Share of all results", f"{u['unmapped_share']:.1%}" if u["results"] else "n/a")
+    c3.metric("Reports with an unmapped result", f"{int(u['reports_with_unmapped']):,}")
 with st.expander("dbt tests in the last build"):
     st.dataframe(queries.dbt_tests(), hide_index=True, width="stretch")

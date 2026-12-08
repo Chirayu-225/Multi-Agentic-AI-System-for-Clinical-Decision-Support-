@@ -79,7 +79,7 @@ def dbt_tests() -> pd.DataFrame:
 
 
 def unmapped_tests() -> pd.DataFrame:
-    return table("mart_unmapped_tests", "results desc")
+    return table("mart_unmapped_tests")
 
 
 def flag_changes() -> pd.DataFrame:

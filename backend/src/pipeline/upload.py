@@ -407,8 +407,7 @@ async def process_upload(job: jobq.JobSnapshot, report_progress) -> None:
             prompt_versions={k: f"{k}@{v}" for k, v in prompts.current_versions().items()},
         )
         db.add(run)
-        analytics_events.report_analysed(db, report=report, run=run, uploaded_at=job.created_at,
-                                         redact=lambda t: redact(t, redaction_map))
+        analytics_events.report_analysed(db, report=report, run=run, uploaded_at=job.created_at)
         try:
             db.commit()
         except IntegrityError:

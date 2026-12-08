@@ -41,8 +41,10 @@ models:
         tests: [not_null]
   - name: mart_unmapped_tests
     columns:
-      - name: test_name_normalised
-        tests: [unique, not_null]
+      - name: results
+        tests: [not_null]
+      - name: unmapped_results
+        tests: [not_null]
   - name: mart_flag_changes
     columns:
       - name: backfill_id
