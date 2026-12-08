@@ -87,6 +87,23 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Data platform metrics dashboard (data/dashboard): maintainers and clinic admins, aggregates only.
+  # Reads the gold Parquet files the pipeline exports (python -m medlake.pipeline run); never the
+  # app database. Bound to localhost: it is an internal tool, not part of the clinical UI.
+  dashboard:
+    build:
+      context: .
+      dockerfile: data/dashboard/Dockerfile
+    container_name: agentic-medical-assistant-dashboard
+    profiles: ["data"]
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - ./data/.lake/gold:/gold:ro
+    environment:
+      - GOLD_DIR=/gold
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   upload_spool:
