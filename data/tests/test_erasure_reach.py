@@ -100,3 +100,23 @@ def test_dbt_models_exclude_erased_patients_even_if_bronze_holds_them(ingested):
         assert n[0]["n"] == 0, name
     health = sql(ingested.root, "select duplicate_events_dropped d from gold.mart_data_health")
     assert health[0]["d"] == 0
+
+
+def test_a_failed_lake_only_erasure_is_audited(ingested, monkeypatch):
+    from medlake import privacy
+    from src.db.models import AuditEvent
+    from src.db.session import SessionLocal
+    with monkeypatch.context() as mp:
+        mp.delenv("ANALYTICS_PSEUDONYM_KEY")
+        _app_delete(VICTIM)
+
+    def broken(lake):
+        def erase(pid):
+            raise OSError("disk gone")
+        return erase
+    monkeypatch.setattr(privacy, "lake_eraser", broken)
+    with pytest.raises(OSError):
+        privacy.erase_patient_everywhere(VICTIM, actor="privacy.officer", lake=ingested, rebuild=False)
+    with SessionLocal() as db:
+        ev = db.query(AuditEvent).order_by(AuditEvent.id.desc()).first()
+        assert ev.outcome == "failure" and ev.detail["failed_store"] == "lake"

@@ -114,7 +114,7 @@ def erase_patient_everywhere(patient_id: str, *, actor: str, role: str = "admin"
             from src.privacy.erasure import erase_patient     # needs ChromaDB, unlike the lake-only path
             detail = erase_patient(db, patient_id, actor=actor, role=role,
                                    extra_erasers={"lake_rows_deleted": lake_eraser(lake)})
-            detail["lake_rows_deleted_after_commit"] = lake_eraser(lake)(patient_id)
+            detail["lake_rows_deleted_after_commit"] = _sweep(lake, patient_id, detail, actor=actor, role=role)
     finally:
         db.close()
     if rebuild:
@@ -127,6 +127,17 @@ def erase_patient_everywhere(patient_id: str, *, actor: str, role: str = "admin"
     return detail
 
 
+def _sweep(lake: Lake, patient_id: str, cleared: dict, *, actor: str, role: str) -> int:
+    """A lake deletion outside erase_patient's own steps: audit it if it fails."""
+    try:
+        return lake_eraser(lake)(patient_id)
+    except Exception:
+        from src.security import audit
+        audit.record(actor=actor, role=role, action="patient.delete", resource=f"patient:{patient_id}",
+                     outcome="failure", detail={**cleared, "failed_store": "lake"})
+        raise
+
+
 def _erase_lake_only(patient_id: str, *, actor: str, role: str, lake: Lake) -> dict:
     """The app no longer has this patient (it clears ChromaDB before its own rows), the lake does."""
     from src.security import audit
@@ -134,7 +145,8 @@ def _erase_lake_only(patient_id: str, *, actor: str, role: str, lake: Lake) -> d
     p = pseudonym("p", patient_id)
     if not lake.count_patient(p) + warehouse_rows(p):
         raise NothingToErase(patient_id)
-    detail = {"lake_only": True, "lake_rows_deleted": lake_eraser(lake)(patient_id)}
+    detail = {"lake_only": True}
+    detail["lake_rows_deleted"] = _sweep(lake, patient_id, detail, actor=actor, role=role)
     audit.record(actor=actor, role=role, action="patient.delete", resource=f"patient:{patient_id}",
                  critical=True, detail=detail)
     return detail
