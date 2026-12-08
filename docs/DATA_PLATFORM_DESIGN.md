@@ -30,7 +30,7 @@ only claims the analytics kinds (new optional `kinds` filter on `claim_due`/`dra
 | `review.decided` | a review decision commits | `review.decided:{pseudo_report_id}:{new_status}` (each status is reached at most once by the state machine) |
 | `llm.call` | `llm_calls` rows are written | `llm.call:{llm_calls.id}` |
 | `job.finished` | an upload job reaches `complete` or `failed` | `job.finished:{pseudo_job_id}:{status}` |
-| `patient.erased` | `DELETE /patient/{id}` | `patient.erased:{pseudo_patient_id}` (tombstone) |
+| `patient.erased` | `DELETE /patient/{id}`, whenever the pseudonym key is set (even with events off) | `patient.erased:{pseudo_patient_id}` (tombstone) |
 
 `job.finished` and `patient.erased` were added beyond the three requested kinds: job retries/dead
 jobs cannot be derived from the other events (a failed job never produces a report), and the
@@ -90,8 +90,8 @@ data/.lake/                       (git-ignored; DATA_LAKE_DIR overrides)
 | Where it lives | A **separate Streamlit service** (`data/dashboard/`), Compose service `dashboard` on `127.0.0.1:8501`. |
 | What it reads | **Only** `gold/*.parquet` (allow-listed aggregate marts). No SQL against silver, no business logic: every number is computed in dbt, so it is tested once and shown the same everywhere. |
 | Who it is for | Maintainers and clinic admins: AI quality/cost, product speed, data health. Not a clinical tool. |
-| What it must never show | Patient identifiers, pseudonyms, report ids, free text. Gold marts exposed to it have no id columns; a test asserts no column named like `*patient*`/`*report_id*` exists in any exported file, and small groups (n < 5) are suppressed in the marts. |
-| How it runs | `docker compose up dashboard` or locally `streamlit run data/dashboard/Home.py`. |
+| What it must never show | Patient identifiers, pseudonyms, report ids, free text. Gold marts exposed to it have no id columns; a test asserts no column named like `*patient*`/`*report_id*` exists in any exported file. Events carry only allow-listed test names and units (anything else is `UNMAPPED`). Small groups are **not** suppressed: an aggregate may describe very few reports. |
+| How it runs | `docker compose --profile data up --build -d` (with the `pipeline` service that feeds it) or locally `streamlit run data/dashboard/Home.py`. |
 | How it is tested | Streamlit `AppTest`: each page renders without exceptions against a freshly built synthetic lake, and each page's query returns rows. |
 | AI-quality loop | Edit rate, verifier failure rate and cost are broken down by `prompt_version` and `model`, so a prompt change is judged by what clinicians did afterwards. |
 
@@ -124,8 +124,8 @@ F5 patient features -> F4 dashboard -> F6 erasure -> Dagster + CI + docs.
   dashboard queries.
 
 **Risks.**
-1. Dependency conflicts with the backend venv (dbt and Streamlit latest pull protobuf 6 /
-   starlette 1.x). Mitigation: install with the current environment as constraints; pinned
+1. Dependency conflicts with the backend venv (latest Streamlit pulls starlette 1.x, which the
+   backend's FastAPI pin cannot use; latest dbt pulls protobuf 6). Mitigation: install with the current environment as constraints; pinned
    versions in `data/requirements.txt`.
 2. Unconsumed analytics events pile up in the outbox -> off by default, depth already exported.
 3. SQL flag logic drifting from Python flagging -> parity test against the app's `flag_lab_values`.
@@ -139,14 +139,16 @@ F5 patient features -> F4 dashboard -> F6 erasure -> Dagster + CI + docs.
 ## f) What changed while building it
 
 * **Dependencies.** Installed into `backend/med` with the backend's installed versions as
-  constraints. Latest dbt and Streamlit would have upgraded protobuf (5 -> 6) and starlette
-  (0.37 -> 1.x, breaking FastAPI 0.111), so dbt-core 1.10.8 and Streamlit 1.56 are pinned. pyarrow
+  constraints. Latest Streamlit would have upgraded starlette (0.37 -> 1.x, breaking the backend's
+  FastAPI 0.111), and latest dbt would have upgraded protobuf (5 -> 6), so dbt-core 1.10.8 and
+  Streamlit 1.56 are pinned. The backend requirement files do not pin protobuf. pyarrow
   22+ imports only with NumPy 2 (the backend pins 1.26.4) although pip metadata does not say so;
   pyarrow 21 is pinned. Month partitioning needs `pyiceberg-core`. `pip check` reports only the
   pre-existing `kubernetes requires aiohttp`.
-* **Known advisories in the pins** (pip-audit, Dec 2026): dbt-common 1.27.1 (fixed in 1.34.2, which
-  needs protobuf 6), pyarrow 21.0.0 (fixed in 23.0.1, needs NumPy 2), pytest 8.2.2 (also the
-  backend's pin). None can be fixed without moving a backend pin; see the final report.
+* **Known advisories in the pins** (pip-audit, Dec 2026): dbt-common 1.27.1 (fixed in 1.34.2; the
+  pinned dbt packages cap protobuf below 6, so the whole dbt set has to move together; no backend
+  pin is involved), pyarrow 21.0.0 (fixed in 23.0.1), pytest 8.2.2 (also the backend's pin), and
+  advisories in deepdiff, sqlparse and multidict. Not yet addressed; see docs/PR_DESCRIPTION.md.
 * **Windows.** PyIceberg's PyArrow IO mangles `file://` URIs, so the warehouse is a POSIX path;
   dbt-duckdb keeps its DuckDB handle open in-process, so it is released after every run.
 * **Quarantine reasons** name the failing path and rule, never the offending value.
@@ -154,3 +156,8 @@ F5 patient features -> F4 dashboard -> F6 erasure -> Dagster + CI + docs.
   filename until the 24 h prune. Erasure now deletes them.
 * **Plausibility** of standardised values is a `warn` test: one OCR slip should be visible on the
   data-health page, not stop every build.
+* **Fixed after review.** Events send only allow-listed names and units. A run fails while any
+  failed event is unwritten (no Dagster step retry; lake events are never marked dead). Erasure
+  writes its tombstone whenever a key exists, can act on the lake alone, and keeps a suppression
+  list (hashes of erased pseudonyms) that ingest, replay and dbt respect. Compose has a `pipeline`
+  service.
