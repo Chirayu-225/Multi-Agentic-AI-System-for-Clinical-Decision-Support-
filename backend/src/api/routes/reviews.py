@@ -12,7 +12,7 @@ from src.api.schemas import ReviewIn
 from src.api.views import effective_status, iso, review_warnings, risk_summary_of
 from src.db.models import Report
 from src.db.session import get_db
-from src.jobs import outbox
+from src.jobs import analytics_events, outbox
 from src.monitoring import ai_quality
 from src.security import audit
 from src.security.deidentification import build_redaction_map, redact
@@ -115,6 +115,9 @@ def review_report(report_id: str, body: ReviewIn, request: Request, db: Session 
     r.reviewed_by = principal.subject
     r.reviewed_at = datetime.utcnow()
     r.review_note = body.note.strip() or None
+    analytics_events.review_decided(db, report=r, decision=body.decision, previous_status=previous,
+                                    new_status=new_status, reviewer=principal.subject,
+                                    edited_fields=list(edits), warnings_count=len(warnings))
     db.commit()
     return {"report_id": report_id, "status": new_status, "reviewed_by": principal.subject,
             "reviewed_at": iso(r.reviewed_at), "edited": sorted(edits)}

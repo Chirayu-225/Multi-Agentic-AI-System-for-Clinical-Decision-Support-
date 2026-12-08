@@ -1,0 +1,22 @@
+# Data platform (data/). Installed INTO the backend's venv (backend/med), on top of
+# backend/requirements.txt or requirements-dev.txt. Versions were resolved with the backend's
+# installed packages held as constraints, so nothing the backend pins is upgraded:
+#   - dbt-core 1.10.x and streamlit 1.56 (newer ones need protobuf 6 / starlette 1.x;
+#     the backend has protobuf 5.29 and fastapi 0.111 -> starlette 0.37)
+#   - pyarrow 21 (pyarrow 22+ imports only with NumPy 2; the backend pins NumPy 1.26.4)
+duckdb==2.0.1
+dbt-core==1.10.8
+dbt-duckdb==1.11.1
+dbt-adapters==1.16.3
+dbt-common==1.27.1
+pyiceberg[pyarrow,sql-sqlite,pyiceberg-core]==0.12.0
+pyiceberg-core==0.10.1
+pyarrow==21.0.0
+dagster==1.13.32
+dagster-webserver==1.13.32
+streamlit==1.56.0
+altair==6.4.0
+jsonschema==4.26.0
+pandas==2.2.2
+numpy==1.26.4
+pytest==8.2.2

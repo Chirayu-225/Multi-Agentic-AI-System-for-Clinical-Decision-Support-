@@ -54,13 +54,16 @@ def backoff_seconds(attempts: int, base: float, cap: float = 900.0) -> float:
 
 
 def claim_due(db: Session, *, lease_seconds: float, limit: int = 20, report_id: str | None = None,
-              now: datetime | None = None) -> list[dict]:
+              now: datetime | None = None, kinds: tuple[str, ...] | None = None) -> list[dict]:
     """Claim up to `limit` due events. Each claim is a conditional UPDATE, so of any number of
-    concurrent claimers exactly one wins a given event."""
+    concurrent claimers exactly one wins a given event. `kinds` limits the claim to those event
+    kinds, so independent consumers (history relay, lake consumer) never take each other's events."""
     now = now or utcnow()
     q = db.query(OutboxEvent.id).filter(OutboxEvent.status == PENDING, OutboxEvent.next_attempt_at <= now)
     if report_id:
         q = q.filter(OutboxEvent.report_id == report_id)
+    if kinds:
+        q = q.filter(OutboxEvent.kind.in_(kinds))
     claimed: list[dict] = []
     for (eid,) in q.order_by(OutboxEvent.id).limit(limit).all():
         won = db.execute(
@@ -101,8 +104,10 @@ def mark_failed(db: Session, event_id: int, error: str, *, attempts: int, max_at
 
 
 def cancel_for_report(db: Session, report_id: str) -> int:
-    """Stop pending events for a report (it was rejected). Does not commit."""
-    return db.execute(update(OutboxEvent).where(OutboxEvent.report_id == report_id, OutboxEvent.status == PENDING)
+    """Stop pending history writes for a report (it was rejected). Analytics events are left alone:
+    the lake should still learn that the report existed and was rejected. Does not commit."""
+    return db.execute(update(OutboxEvent).where(OutboxEvent.report_id == report_id, OutboxEvent.status == PENDING,
+                                                OutboxEvent.kind == HISTORY_INDEX)
                       .values(status=CANCELLED, payload=None)).rowcount
 
 
@@ -131,14 +136,15 @@ def prune(db: Session, older_than: timedelta, now: datetime | None = None) -> in
 
 def drain(session_factory, handler: Callable[[dict], str | None], *, lease_seconds: float = 120.0,
           max_attempts: int = 8, base_seconds: float = 30.0, limit: int = 20,
-          report_id: str | None = None, on_result: Callable[[dict, str, str | None], None] | None = None) -> dict:
+          report_id: str | None = None, on_result: Callable[[dict, str, str | None], None] | None = None,
+          kinds: tuple[str, ...] | None = None) -> dict:
     """Apply due events once. `handler(event)` raises to fail an attempt and may return "skipped"
     (nothing to do any more, e.g. the report was rejected). Blocking: run it in a thread.
     Returns counts by outcome."""
     counts = {"done": 0, "skipped": 0, "retry": 0, "dead": 0}
     db = session_factory()
     try:
-        events = claim_due(db, lease_seconds=lease_seconds, limit=limit, report_id=report_id)
+        events = claim_due(db, lease_seconds=lease_seconds, limit=limit, report_id=report_id, kinds=kinds)
         for ev in events:
             try:
                 outcome = handler(ev) or "done"
@@ -167,8 +173,10 @@ class OutboxRelay:
     `config()` is read on every pass (lease_seconds, max_attempts, base_seconds, poll_seconds,
     retention_hours), so settings can change without a restart."""
 
-    def __init__(self, *, session_factory, handler, config: Callable[[], dict], on_result=None):
+    def __init__(self, *, session_factory, handler, config: Callable[[], dict], on_result=None,
+                 kinds: tuple[str, ...] | None = None):
         self._sf, self._handler, self._config, self._on_result = session_factory, handler, config, on_result
+        self._kinds = kinds
         self._task: asyncio.Task | None = None
         self._last_prune = 0.0
 
@@ -192,7 +200,7 @@ class OutboxRelay:
             try:
                 await asyncio.to_thread(drain, self._sf, self._handler, lease_seconds=cfg["lease_seconds"],
                                         max_attempts=cfg["max_attempts"], base_seconds=cfg["base_seconds"],
-                                        on_result=self._on_result)
+                                        on_result=self._on_result, kinds=self._kinds)
                 if loop.time() - self._last_prune > 600:
                     self._last_prune = loop.time()
                     await asyncio.to_thread(self._prune, timedelta(hours=cfg["retention_hours"]))

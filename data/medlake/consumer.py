@@ -1,0 +1,75 @@
+"""Outbox -> bronze. Claims ONLY analytics event kinds (the history relay claims history.index),
+appends each claimed batch to bronze in one Iceberg commit, then marks the events done.
+
+At-least-once becomes exactly-once results because the append drops idempotency keys already in
+bronze (and silver deduplicates again). A crash after the append but before mark_done means the
+batch is claimed again after the lease and written as duplicates -> dropped.
+
+patient.erased tombstones are applied (rows deleted, history purged) and not stored.
+
+    python -m medlake.consumer --database-url sqlite:///path/to/app.db
+"""
+import argparse
+import json
+import logging
+
+from medlake.backend import use_backend
+from medlake.lake import Lake
+
+logger = logging.getLogger("medlake.consumer")
+
+
+def consume(session_factory, lake: Lake, *, batch_size: int = 500, lease_seconds: float = 120.0,
+            max_attempts: int = 8, base_seconds: float = 30.0, max_batches: int = 1000,
+            _fail_after_append: bool = False) -> dict:
+    from src.jobs import analytics_events as ae, outbox
+
+    totals = {"claimed": 0, "written": 0, "duplicates": 0, "quarantined": 0, "erased_rows": 0, "failed": 0}
+    for _ in range(max_batches):
+        db = session_factory()
+        try:
+            events = outbox.claim_due(db, lease_seconds=lease_seconds, limit=batch_size, kinds=ae.KINDS)
+            if not events:
+                break
+            totals["claimed"] += len(events)
+            try:
+                tombstones = [e for e in events if e["kind"] == ae.PATIENT_ERASED]
+                records = [{"payload": e["payload"], "source_outbox_id": e["id"], "kind": e["kind"]}
+                           for e in events if e["kind"] != ae.PATIENT_ERASED]
+                res = lake.append_events(records)
+                for e in tombstones:
+                    totals["erased_rows"] += lake.delete_patient(e["patient_id"])
+                if _fail_after_append:                       # test hook: crash before mark_done
+                    raise RuntimeError("injected crash after append")
+                for k in ("written", "duplicates", "quarantined"):
+                    totals[k] += res[k]
+                for e in events:
+                    outbox.mark_done(db, e["id"])
+            except Exception as exc:  # noqa: BLE001 - back off the whole batch, keep the error short
+                db.rollback()
+                totals["failed"] += len(events)
+                for e in events:
+                    outbox.mark_failed(db, e["id"], f"{type(exc).__name__}: {exc}", attempts=e["attempts"],
+                                       max_attempts=max_attempts, base_seconds=base_seconds)
+                logger.warning("lake batch failed (%d events): %s", len(events), type(exc).__name__)
+                if _fail_after_append:
+                    raise
+                break
+        finally:
+            db.close()
+    return totals
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Drain analytics events from the app outbox into the lake.")
+    ap.add_argument("--database-url", help="the app database (default: $DATABASE_URL)")
+    ap.add_argument("--batch-size", type=int, default=500)
+    args = ap.parse_args(argv)
+    use_backend(args.database_url)
+    from src.db.session import SessionLocal
+    print(json.dumps(consume(SessionLocal, Lake(), batch_size=args.batch_size)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

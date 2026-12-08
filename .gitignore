@@ -49,3 +49,10 @@ backend/eval/results/gold.json
 .claude/settings.local.json
 
 backend/eval/results/gate_ledger.json
+
+# Data platform: the local lake, dbt build output, Dagster state
+data/.lake/
+data/dbt/target/
+data/dbt/logs/
+data/dbt/dbt_packages/
+data/.dagster/
