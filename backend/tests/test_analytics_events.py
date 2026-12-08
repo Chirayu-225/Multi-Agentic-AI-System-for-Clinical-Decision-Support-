@@ -47,19 +47,20 @@ def test_enabled_without_key_emits_nothing(client, monkeypatch):
 
 
 def test_upload_emits_report_and_job_events_with_pseudonyms_only(client, analytics_on):
-    upload(client, login(client, CLIN), report_id="a-2", patient_id="P001")
+    rid = "rawid-zz2"          # not hex: it cannot appear by chance inside a random event_id
+    upload(client, login(client, CLIN), report_id=rid, patient_id="P001")
     evs = _events()
     kinds = [k for k, *_ in evs]
     assert "report.analysed" in kinds and "job.finished" in kinds
     rep = next(p for k, _, _, _, p in evs if k == "report.analysed")
-    assert rep["schema_version"] == 1 and rep["idempotency_key"] == "report.analysed:" + ae.pseudonym("r", "a-2")
+    assert rep["schema_version"] == 1 and rep["idempotency_key"] == "report.analysed:" + ae.pseudonym("r", rid)
     assert rep["pseudo_patient_id"] == ae.pseudonym("p", "P001") != "P001"
     assert rep["pseudo_report_id"].startswith("r_")
     assert rep["data"]["results"], "lab results are carried"
     assert {"test", "canonical", "value", "unit", "app_severity"} <= set(rep["data"]["results"][0])
     assert rep["data"]["run"]["prompt_versions"]
     blob = json.dumps([p for *_, p in evs])
-    for raw in ("P001", "a-2", "r.pdf", "Priya", "9876543210"):       # no raw ids, filename or PHI
+    for raw in ("P001", rid, "r.pdf", "Priya", "9876543210"):       # no raw ids, filename or PHI
         assert raw not in blob
 
 
