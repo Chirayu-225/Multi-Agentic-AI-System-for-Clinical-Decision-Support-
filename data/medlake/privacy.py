@@ -40,7 +40,8 @@ def purge_warehouse(pseudo: str, db: Path | None = None) -> int:
             "where c.column_name = 'pseudo_patient_id' and t.table_type = 'BASE TABLE'").fetchall()
         n = 0
         for schema, table in tables:
-            n += con.execute(f'delete from "{schema}"."{table}" where pseudo_patient_id = ?',   # noqa: S608
+            sql = f'delete from "{schema}"."{table}" where pseudo_patient_id = ?'   # nosec B608 - names from information_schema
+            n += con.execute(sql,
                              [pseudo]).fetchone()[0]
         con.execute("checkpoint")
     finally:

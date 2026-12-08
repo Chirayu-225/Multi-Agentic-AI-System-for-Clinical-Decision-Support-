@@ -129,7 +129,11 @@ def test_lake_failure_stops_the_erasure_before_the_database(tmp_path, chroma, mo
     from src.db.session import SessionLocal
     from src.privacy.erasure import ErasureFailed
 
-    p = build_pipeline(tmp_path / "lake", patients=4, seed=4)
+    from conftest import generate_small, reset_app_db
+    from medlake.lake import Lake
+    reset_app_db()
+    generate_small(patients=4, seed=4)                    # no lake build needed: the eraser fails first
+    p = {"lake": Lake(tmp_path / "lake")}
 
     def broken(lake):
         def erase(pid):

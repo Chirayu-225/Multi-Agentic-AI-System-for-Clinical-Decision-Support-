@@ -26,7 +26,7 @@ def _features(tmp_path, monkeypatch, name, values):
     monkeypatch.setenv("DATA_LAKE_DIR", str(root))
     lake = Lake(root)
     replay.load(lake, write_jsonl(tmp_path / f"{name}.jsonl", _events(values)))
-    warehouse.build(lake, export=False)
+    warehouse.build(lake, select="+patient_features")
     rows = sql(root, "select * from gold.patient_features order by visit_date, pseudo_report_id")
     return {r["pseudo_report_id"]: r for r in rows}
 
@@ -63,7 +63,7 @@ def test_rejected_reports_are_not_history(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_LAKE_DIR", str(root))
     lake = Lake(root)
     replay.load(lake, write_jsonl(tmp_path / "rej.jsonl", events))
-    warehouse.build(lake, export=False)
+    warehouse.build(lake, select="+patient_features")
     row = sql(root, "select * from gold.patient_features where pseudo_report_id = ?", ["r_" + "3".zfill(20)])[0]
     assert row["baseline_visits"] == 2                    # visit 0 was rejected
 

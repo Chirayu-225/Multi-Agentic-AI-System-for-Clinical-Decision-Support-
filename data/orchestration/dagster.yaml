@@ -1,0 +1,3 @@
+# Copy to your DAGSTER_HOME (e.g. data\.dagster, git-ignored). Keeps Dagster fully local.
+telemetry:
+  enabled: false

@@ -31,7 +31,7 @@ def table(name: str, order_by: str | None = None) -> pd.DataFrame:
         return pd.DataFrame()
     con = duckdb.connect()            # in-memory; the Parquet file is opened read-only per query
     try:
-        q = f"select * from read_parquet(?)" + (f" order by {order_by}" if order_by else "")  # noqa: S608 - fixed
+        q = f"select * from read_parquet(?)" + (f" order by {order_by}" if order_by else "")  # nosec B608 - name checked against GOLD_TABLES above
         return con.execute(q, [str(path)]).df()
     finally:
         con.close()

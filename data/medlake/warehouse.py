@@ -42,7 +42,7 @@ def load_raw(lake: Lake, db_path: Path | None = None) -> dict:
         con.execute("create schema if not exists raw")
         for name, arrow in tables.items():
             con.register("_src", arrow)
-            con.execute(f"create or replace table raw.{name} as select * from _src")   # noqa: S608 - fixed names
+            con.execute(f"create or replace table raw.{name} as select * from _src")   # nosec B608 - fixed table names
             con.unregister("_src")
     finally:
         con.close()
@@ -96,7 +96,7 @@ def _write_test_marts(results: list[dict], db_path: Path) -> None:
             ("mart_dbt_test_summary", summary, None),
         ):
             con.register("_src", pa.Table.from_pylist(rows, schema=schema))
-            con.execute(f"create or replace table gold.{name} as select * from _src")   # noqa: S608
+            con.execute(f"create or replace table gold.{name} as select * from _src")   # nosec B608 - fixed table names
             con.unregister("_src")
     finally:
         con.close()
@@ -120,7 +120,7 @@ def export_gold(db_path: Path | None = None, out: Path | None = None) -> list[st
     written = []
     try:
         for name in names:
-            arrow = con.execute(f"select * from gold.{name}").to_arrow_table()   # noqa: S608 - allow-list
+            arrow = con.execute(f"select * from gold.{name}").to_arrow_table()   # nosec B608 - allow-listed names
             tmp = out / f".{name}.parquet.tmp"
             pq.write_table(arrow, tmp)
             _replace(tmp, out / f"{name}.parquet")
@@ -132,18 +132,19 @@ def export_gold(db_path: Path | None = None, out: Path | None = None) -> list[st
     return written
 
 
-def build(lake: Lake | None = None, *, export: bool = True) -> dict:
-    """Load raw, dbt build (seeds, models, tests), record test results, export gold."""
+def build(lake: Lake | None = None, *, export: bool = True, select: str | None = None) -> dict:
+    """Load raw, dbt build (seeds, models, tests), record test results, export gold.
+    `select` (dbt selector) builds a subset - used by tests; a subset build never exports."""
     lake = lake or Lake()
     db = duckdb_path()
     loaded = load_raw(lake, db)
     try:
-        results = run_dbt(["build"], db)
+        results = run_dbt(["build", *(["--select", select, "--indirect-selection", "cautious"] if select else [])], db)
     except BuildFailed as e:
         _write_test_marts(e.results, db)
         raise
     _write_test_marts(results, db)
-    exported = export_gold(db) if export else []
+    exported = export_gold(db) if export and not select else []
     tests = [r for r in results if r["resource_type"].endswith("test")]
     return {"loaded": loaded, "models": sum(1 for r in results if r["resource_type"].endswith("model")),
             "tests": len(tests), "tests_passed": sum(1 for r in tests if r["status"] == "pass"),
