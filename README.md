@@ -66,7 +66,7 @@ All screenshots use synthetic data: the patient, patient ID and report file show
 Med2/
 ├─ README.md                  this file (the only README)
 ├─ CLAUDE.md                  guidance for Claude Code working in this repo
-├─ docker-compose.yml         backend + frontend (nginx) + PostgreSQL
+├─ docker-compose.yml         backend + frontend (nginx) + PostgreSQL (+ dashboard, profile data)
 ├─ docs/                      DESIGN, SAFETY (hazard log), SECURITY (threat model), EVAL_RESULTS
 ├─ samples/                   example lab reports for trying the upload (git-ignored)
 ├─ .github/workflows/         CI: tests, eval gate, bandit, pip-audit, npm audit, gitleaks
@@ -103,6 +103,14 @@ Med2/
 │     ├─ monitoring/          logging and metrics, AI-quality tracking
 │     ├─ interop/             FHIR R4 export
 │     └─ export/              review-queue PDF
+│
+├─ data/                      data platform (see "Data platform" below)
+│  ├─ medlake/                outbox consumer, Iceberg lake, warehouse build, ranges, erasure, CLI
+│  ├─ dbt/                    silver and gold models, seeds (LOINC, units), tests
+│  ├─ dashboard/              Streamlit metrics dashboard (gold Parquet only)
+│  ├─ orchestration/          Dagster job, schedule, freshness check, alert hook
+│  ├─ synthetic/              seeded synthetic data generator
+│  └─ tests/                  offline tests, synthetic data only
 │
 └─ frontend/                  Angular 18 + Tailwind
    └─ src/app/
@@ -194,6 +202,76 @@ python -m eval.run_eval --check
 ```
 
 The test suite needs no API key and no GPU. The eval harness scores 200 synthetic reports against thresholds and rewrites `docs/EVAL_RESULTS.md`; CI fails if the results regress. `python -m eval.run_gold --check` does the same on real de-identified reports you collect yourself (git-ignored).
+
+---
+
+## Data platform
+
+A data layer around the app, for maintainers and clinic admins: how good and how expensive the AI is,
+how fast reports get approved, and whether the data is healthy. It runs on free, local tools
+(DuckDB, dbt, PyIceberg with a SQLite catalog, Dagster, Streamlit) and never needs real patient data.
+Design and trade-offs: `docs/DATA_PLATFORM_DESIGN.md`.
+
+```mermaid
+flowchart LR
+  subgraph app[App transaction]
+    R[(reports, reviews,<br/>llm_calls, upload_jobs)] --- O[(outbox_events)]
+  end
+  O -->|history.index| H[History relay] --> C[(ChromaDB)]
+  O -->|report.analysed, review.decided,<br/>llm.call, job.finished, patient.erased| K[Lake consumer]
+  K --> B[(Iceberg bronze<br/>events, quarantine)]
+  J[icmr_reference_ranges.json] -->|SCD2 versions| RG[(Iceberg reference<br/>icmr_ranges)]
+  B --> D[dbt build in DuckDB]
+  RG --> D
+  D --> S[silver: lab results + LOINC + units,<br/>flags by report date, reports]
+  S --> G[gold marts + patient features]
+  G -->|allow-listed aggregates| P[(gold Parquet)] --> UI[Streamlit dashboard]
+  DG[Dagster: hourly job,<br/>freshness check, alerts] -.-> K & D
+```
+
+- **Events.** With `ENABLE_ANALYTICS_EVENTS=true` and `ANALYTICS_PSEUDONYM_KEY` set, the app writes
+  analytics events into its existing outbox in the same transaction as the data (off by default).
+  Ids are replaced by keyed pseudonyms. The consumer appends them to Iceberg idempotently, so
+  at-least-once delivery gives exactly-once results.
+- **Lab results (silver).** One row per test per report, mapped to LOINC (with an unmapped bucket),
+  converted to one unit per test, with a real report date.
+- **Versioned ranges.** Every version of the ICMR ranges is kept with `valid_from`/`valid_to`. Each
+  result is graded against the range valid on its report date. A backfill re-flags history and
+  records which flags changed. The app's own JSON and flagging are unchanged, and a dbt test proves
+  the SQL grading matches the app's Python grading.
+- **Gold.** Clinician edit rate, verifier failures and cost by prompt version and model; cost and
+  tokens per report; upload-to-approval median/p95; job retries and dead jobs; data health;
+  baseline-deviation features from past visits only (a test proves there is no leakage).
+- **Erasure.** `python -m medlake.privacy erase` removes a patient from the app database, ChromaDB and
+  every part of the lake (old Iceberg snapshots and files, the DuckDB file), then writes the audit entry.
+
+**Run it** (Windows Command Prompt, the backend's venv, from the repo root):
+
+```cmd
+backend\med\Scripts\activate
+pip install -r data\requirements.txt
+cd data
+python -m medlake.pipeline demo
+streamlit run dashboard\Home.py
+```
+
+`demo` generates synthetic data into a throw-away SQLite file under `data\.lake` (git-ignored), then
+drains the outbox into the lake, runs `dbt build` and exports the gold tables. The dashboard opens on
+`http://localhost:8501`. Other commands, all from `data\`:
+
+| Command | What it does |
+|---|---|
+| `python -m medlake.pipeline run --database-url <app db>` | real outbox -> lake -> dbt -> gold -> freshness check |
+| `python -m medlake.ranges apply --json new.json --effective 2026-07-01` | new range version + backfill |
+| `python -m medlake.replay export\|load\|rebuild events.jsonl` | move events between lake and JSONL |
+| `python -m medlake.privacy erase --patient-id P001 --actor you --database-url <app db>` | erase everywhere |
+| `dagster dev -m orchestration.definitions` | the hourly job in the Dagster UI (copy `orchestration\dagster.yaml` to `DAGSTER_HOME`) |
+| `python -m pytest tests -q` | the data tests (offline, synthetic) |
+| `docker-compose --profile data up dashboard` | the dashboard as a container, reading `data\.lake\gold` |
+
+Settings: `DATA_LAKE_DIR` (default `data\.lake`), `MEDLAKE_FRESHNESS_HOURS` (default 26),
+`ALERT_WEBHOOK_URL` (https only, optional). The dashboard shows aggregates only: it can read nothing
+but the allow-listed gold files, and none of them has a patient, report or clinician id.
 
 ---
 

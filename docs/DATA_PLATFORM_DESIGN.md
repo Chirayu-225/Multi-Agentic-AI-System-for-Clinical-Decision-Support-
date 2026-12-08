@@ -26,10 +26,10 @@ only claims the analytics kinds (new optional `kinds` filter on `claim_due`/`dra
 
 | kind | emitted when | idempotency key |
 |---|---|---|
-| `report.analysed` | final report row saved (`process_upload`) | `report.analysed:{report_id}` |
-| `review.decided` | a review decision commits | `review.decided:{report_id}:{new_status}` (each status is reached at most once by the state machine) |
+| `report.analysed` | final report row saved (`process_upload`) | `report.analysed:{pseudo_report_id}` |
+| `review.decided` | a review decision commits | `review.decided:{pseudo_report_id}:{new_status}` (each status is reached at most once by the state machine) |
 | `llm.call` | `llm_calls` rows are written | `llm.call:{llm_calls.id}` |
-| `job.finished` | an upload job reaches `complete` or `failed` | `job.finished:{job_id}:{status}` |
+| `job.finished` | an upload job reaches `complete` or `failed` | `job.finished:{pseudo_job_id}:{status}` |
 | `patient.erased` | `DELETE /patient/{id}` | `patient.erased:{pseudo_patient_id}` (tombstone) |
 
 `job.finished` and `patient.erased` were added beyond the three requested kinds: job retries/dead
@@ -135,3 +135,22 @@ F5 patient features -> F4 dashboard -> F6 erasure -> Dagster + CI + docs.
 6. LOINC codes in the seed are from memory of common codes and must be verified before any
    clinical or interoperability use.
 7. Windows file locking (DuckDB, Parquet replace) -> short-lived connections, retrying replace.
+
+## f) What changed while building it
+
+* **Dependencies.** Installed into `backend/med` with the backend's installed versions as
+  constraints. Latest dbt and Streamlit would have upgraded protobuf (5 -> 6) and starlette
+  (0.37 -> 1.x, breaking FastAPI 0.111), so dbt-core 1.10.8 and Streamlit 1.56 are pinned. pyarrow
+  22+ imports only with NumPy 2 (the backend pins 1.26.4) although pip metadata does not say so;
+  pyarrow 21 is pinned. Month partitioning needs `pyiceberg-core`. `pip check` reports only the
+  pre-existing `kubernetes requires aiohttp`.
+* **Known advisories in the pins** (pip-audit, Dec 2026): dbt-common 1.27.1 (fixed in 1.34.2, which
+  needs protobuf 6), pyarrow 21.0.0 (fixed in 23.0.1, needs NumPy 2), pytest 8.2.2 (also the
+  backend's pin). None can be fixed without moving a backend pin; see the final report.
+* **Windows.** PyIceberg's PyArrow IO mangles `file://` URIs, so the warehouse is a POSIX path;
+  dbt-duckdb keeps its DuckDB handle open in-process, so it is released after every run.
+* **Quarantine reasons** name the failing path and rule, never the offending value.
+* **Erasure gap found in the app:** finished `upload_jobs` rows kept the patient id and original
+  filename until the 24 h prune. Erasure now deletes them.
+* **Plausibility** of standardised values is a `warn` test: one OCR slip should be visible on the
+  data-health page, not stop every build.
