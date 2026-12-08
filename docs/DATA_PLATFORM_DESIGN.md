@@ -142,13 +142,13 @@ F5 patient features -> F4 dashboard -> F6 erasure -> Dagster + CI + docs.
   constraints. Latest Streamlit would have upgraded starlette (0.37 -> 1.x, breaking the backend's
   FastAPI 0.111), and latest dbt would have upgraded protobuf (5 -> 6), so dbt-core 1.10.8 and
   Streamlit 1.56 are pinned. The backend requirement files do not pin protobuf. pyarrow
-  22+ imports only with NumPy 2 (the backend pins 1.26.4) although pip metadata does not say so;
-  pyarrow 21 is pinned. Month partitioning needs `pyiceberg-core`. `pip check` reports only the
+  26 imports only with NumPy 2 (the backend pins 1.26.4) although pip metadata does not say so;
+  pyarrow 23.0.1 is pinned. Month partitioning needs `pyiceberg-core`. `pip check` reports only the
   pre-existing `kubernetes requires aiohttp`.
-* **Known advisories in the pins** (pip-audit, Dec 2026): dbt-common 1.27.1 (fixed in 1.34.2; the
-  pinned dbt packages cap protobuf below 6, so the whole dbt set has to move together; no backend
-  pin is involved), pyarrow 21.0.0 (fixed in 23.0.1), pytest 8.2.2 (also the backend's pin), and
-  advisories in deepdiff, sqlparse and multidict. Not yet addressed; see docs/PR_DESCRIPTION.md.
+* **Known advisories in the pins** (pip-audit, Dec 2026): pyarrow was moved to 23.0.1. Still open,
+  with reasons in `data/.pip-audit-ignore`: dbt-common, deepdiff and sqlparse (every fixed
+  dbt-common needs protobuf 6, so the dbt set has to move together), pillow (needs a newer
+  Streamlit) and pytest (also the backend's pin). CI audits `data/requirements.txt`.
 * **Windows.** PyIceberg's PyArrow IO mangles `file://` URIs, so the warehouse is a POSIX path;
   dbt-duckdb keeps its DuckDB handle open in-process, so it is released after every run.
 * **Quarantine reasons** name the failing path and rule, never the offending value.

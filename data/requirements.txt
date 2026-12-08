@@ -4,7 +4,8 @@
 #   - streamlit 1.56 (newer ones need starlette 1.x; the backend pins fastapi 0.111 -> starlette 0.37)
 #   - dbt-core 1.10.x (newer ones need protobuf 6; the venv had protobuf 5.29. The backend
 #     requirement files do NOT pin protobuf: the <6 limit comes from these dbt pins)
-#   - pyarrow 21 (pyarrow 22+ imports only with NumPy 2; the backend pins NumPy 1.26.4)
+#   - pyarrow 23 (26 imports only with NumPy 2; the backend pins NumPy 1.26.4)
+# Advisories still open in these pins, and why: data/.pip-audit-ignore
 duckdb==2.0.1
 dbt-core==1.10.8
 dbt-duckdb==1.11.1
@@ -12,7 +13,7 @@ dbt-adapters==1.16.3
 dbt-common==1.27.1
 pyiceberg[pyarrow,sql-sqlite,pyiceberg-core]==0.12.0
 pyiceberg-core==0.10.1
-pyarrow==21.0.0
+pyarrow==23.0.1
 dagster==1.13.32
 dagster-webserver==1.13.32
 streamlit==1.56.0

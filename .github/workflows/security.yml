@@ -71,6 +71,11 @@ jobs:
         run: |
           IGNORES=$(grep -v '^#' backend/.pip-audit-ignore | grep -v '^$' | sed 's/^/--ignore-vuln /' | tr '\n' ' ')
           pip-audit -r backend/requirements.txt --no-deps --disable-pip $IGNORES
+      - name: pip-audit (data platform, including its dependencies)
+        # Same rule, separate list: data/.pip-audit-ignore. Resolves transitive packages too.
+        run: |
+          IGNORES=$(grep -v '^#' data/.pip-audit-ignore | grep -v '^$' | sed 's/^/--ignore-vuln /' | tr '\n' ' ')
+          pip-audit -r data/requirements.txt $IGNORES
 
   dependency-audit-frontend:
     runs-on: ubuntu-latest

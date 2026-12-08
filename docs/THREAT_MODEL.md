@@ -106,6 +106,9 @@ covered. The measured worst case is a 14% name leak when the NER fails.
 CI gates: `pip-audit` (fails on anything new), `npm audit --omit=dev --audit-level=critical`,
 `bandit -ll`, `gitleaks`.
 
+- **Data platform (`data/`):** audited separately, with its dependencies. Accepted advisories and
+  their reasons are in `data/.pip-audit-ignore` (the dbt set, pytest and Pillow under Streamlit).
+
 - **Python:** the ML stack (`torch`, `transformers`, `sentence-transformers`, `chromadb`)
   has open advisories listed in `backend/.pip-audit-ignore`. These versions are pinned
   together because GLiNER and the embedding model were validated against them; upgrading

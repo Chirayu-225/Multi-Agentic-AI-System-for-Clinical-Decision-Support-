@@ -1,0 +1,63 @@
+# Accepted risks for pip-audit on data/requirements.txt: one ID per line, each group with its reason.
+# Anything not listed fails CI. Remove the lines when the package is upgraded.
+#
+# dbt-common==1.27.1 and what it caps (deepdiff 7), dbt-core==1.10.8 and what it caps (sqlparse 0.5).
+# Every fixed dbt-common (1.34.2+) needs protobuf 6, so the whole dbt set has to move together; in the
+# shared backend venv that conflicts with installed packages that require protobuf below 6.
+# dbt-common: unsafe archive extraction; this project has no dbt packages to download.
+PYSEC-2026-2440
+# deepdiff: not analysed
+PYSEC-2026-327
+PYSEC-2026-2445
+# sqlparse: not analysed; it parses the SQL of this repository's own dbt models
+PYSEC-2026-3698
+PYSEC-2026-3697
+PYSEC-2026-3699
+PYSEC-2026-3696
+PYSEC-2026-3923
+# pytest==8.2.2: test-only, Unix temp folders. Same pin as backend/requirements-dev.txt: move both together.
+PYSEC-2026-1845
+# pillow 12.x (through streamlit<13, which caps it): fixed in 13.0.0, which needs a newer Streamlit that
+# needs a starlette the backend's FastAPI pin cannot use. The dashboard opens and uploads no images.
+PYSEC-2026-4327
+PYSEC-2026-4328
+PYSEC-2026-4326
+PYSEC-2026-4339
+PYSEC-2026-4340
+PYSEC-2026-4343
+PYSEC-2026-4334
+PYSEC-2026-4337
+PYSEC-2026-4341
+PYSEC-2026-4330
+PYSEC-2026-4338
+PYSEC-2026-4335
+PYSEC-2026-4336
+PYSEC-2026-4331
+PYSEC-2026-4332
+PYSEC-2026-4329
+PYSEC-2026-4333
+PYSEC-2026-4342
+PYSEC-2026-4363
+GHSA-p4wg-p73j-c528
+GHSA-65qm-jvmh-6pqg
+GHSA-q45j-58j2-45rg
+GHSA-462x-pgg6-55fp
+GHSA-c6hw-5grf-ff96
+GHSA-vx6w-vv9f-6gvg
+GHSA-w889-685w-c8fh
+GHSA-j4m9-6w36-pw47
+GHSA-fc9g-5qg7-mf45
+GHSA-22hg-r758-rrw9
+GHSA-74r2-7ff9-mjj2
+GHSA-254f-3936-288h
+GHSA-jg86-v3jv-hrpm
+GHSA-f2g6-542v-9j58
+GHSA-5xm2-6676-qcp9
+GHSA-gg2r-wvfm-q9rx
+GHSA-332p-7hrc-92wf
+GHSA-24rc-8hj2-v98c
+GHSA-mrfp-p49p-3hf2
+GHSA-g7cr-3p24-7wf7
+GHSA-78g4-xqwv-q3g8
+GHSA-xcvg-w56q-r89m
+GHSA-wqgw-9xfh-qf2g
