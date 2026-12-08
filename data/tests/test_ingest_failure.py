@@ -67,6 +67,7 @@ def test_failed_lake_write_fails_the_run_until_the_events_are_written(lake_env, 
     before = len(_alerts(lake_env))
     assert not _run().success
     assert len(_alerts(lake_env)) == before + 1
+    assert _alerts(lake_env)[-1]["step"] == "ingest_outbox"      # the ingest itself, not a later step
     assert {s for s, *_ in _rows()} == {"pending"}
 
     _make_due()
