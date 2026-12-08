@@ -1,0 +1,32 @@
+name: medlake
+version: "1.0.0"
+config-version: 2
+profile: medlake
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+clean-targets: ["target"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+models:
+  medlake:
+    +materialized: table
+    staging:
+      +schema: silver
+    core:
+      +schema: silver
+    marts:
+      +schema: gold
+
+seeds:
+  medlake:
+    +schema: reference
+    loinc_map:
+      +column_types: {canonical: varchar, loinc_code: varchar, loinc_name: varchar, canonical_unit: varchar,
+                      display_unit: varchar, plausible_min: double, plausible_max: double}
+    unit_conversions:
+      +column_types: {canonical: varchar, from_unit: varchar, to_unit: varchar, multiplier: double, add_offset: double}

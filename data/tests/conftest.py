@@ -73,3 +73,18 @@ def lake(tmp_path, monkeypatch):
 def generate_small(patients=15, seed=11):
     from synthetic.generator import generate
     return generate(os.environ["DATABASE_URL"], seed=seed, patients=patients, days=400)
+
+
+@pytest.fixture(scope="session")
+def built(tmp_path_factory):
+    """One full synthetic pipeline run shared by read-only tests (do not mutate it)."""
+    from helpers import build_pipeline
+    root = tmp_path_factory.mktemp("built-lake")
+    out = build_pipeline(root)
+    return out
+
+
+@pytest.fixture()
+def use_built(built, monkeypatch):
+    monkeypatch.setenv("DATA_LAKE_DIR", str(built["root"]))
+    return built

@@ -1,0 +1,63 @@
+version: 2
+models:
+  - name: mart_ai_quality_by_prompt
+    description: Edit / rejection / verifier-failure rates and cost per prompt version and model.
+    columns:
+      - name: prompt_version
+        tests: [not_null]
+      - name: model
+        tests: [not_null]
+      - name: reports
+        tests: [not_null]
+  - name: mart_llm_cost_daily
+    columns:
+      - name: day
+        tests: [not_null]
+      - name: calls
+        tests: [not_null]
+  - name: mart_cost_per_report
+    columns:
+      - name: month
+        tests: [not_null]
+      - name: reports
+        tests: [not_null]
+  - name: mart_product_speed
+    columns:
+      - name: grain
+        tests:
+          - not_null
+          - accepted_values: {values: ['week', 'all']}
+      - name: period_start
+        tests: [unique]
+  - name: mart_job_health
+    columns:
+      - name: day
+        tests: [unique, not_null]
+  - name: mart_data_health
+    columns:
+      - name: loinc_mapped_pct
+        tests: [not_null]
+      - name: last_ingested_at
+        tests: [not_null]
+  - name: mart_unmapped_tests
+    columns:
+      - name: test_name_normalised
+        tests: [unique, not_null]
+  - name: mart_flag_changes
+    columns:
+      - name: backfill_id
+        tests: [not_null]
+      - name: new_severity
+        tests:
+          - accepted_values: {values: ['CRITICAL', 'HIGH', 'MODERATE', 'NORMAL']}
+  - name: patient_features
+    description: Feature 5 - per (report, test) baseline features from strictly earlier visits.
+    columns:
+      - name: feature_id
+        tests: [unique, not_null]
+      - name: pseudo_report_id
+        tests:
+          - not_null
+          - relationships: {to: ref('fct_reports'), field: pseudo_report_id}
+      - name: baseline_visits
+        tests: [not_null]

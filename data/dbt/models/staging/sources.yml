@@ -1,0 +1,22 @@
+version: 2
+sources:
+  - name: raw
+    description: Loaded from the Iceberg lake by medlake.warehouse.load_raw() before every build.
+    schema: raw
+    tables:
+      - name: events
+        description: bronze.events - one row per idempotency key (append-time dedup); payload is the full envelope.
+        loaded_at_field: ingested_at
+        columns:
+          - name: idempotency_key
+            tests: [not_null]
+          - name: event_type
+            tests:
+              - accepted_values:
+                  values: ['report.analysed', 'review.decided', 'llm.call', 'job.finished']
+      - name: quarantine
+        description: bronze.quarantine - events that failed the contract (no payload loaded).
+      - name: icmr_ranges
+        description: reference.icmr_ranges - SCD2 versions of the ICMR ranges.
+      - name: flag_changes
+        description: audit.flag_changes - what each range backfill changed.

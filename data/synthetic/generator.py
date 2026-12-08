@@ -55,6 +55,8 @@ TESTS = {
 }
 UNMAPPED = [("Serum Zylophase", "U/L", (40, 10)), ("Anti-XYZ Index", "ratio", (1.1, 0.4)),
             ("Blood Urea", "mg/dL", (28, 8))]
+CRITICAL = {"hemoglobin": [6.2], "glucose_fasting": [42, 540], "potassium": [2.3, 6.9], "sodium": [117, 162],
+            "platelets": [38000], "wbc": [1600, 34000], "creatinine": [11.5]}
 CORE_PANEL = ["hemoglobin", "glucose_fasting", "creatinine", "wbc", "platelets"]
 
 PROMPTS = [  # (from date, summarizer version, edit probability, verifier-failure probability)
@@ -104,8 +106,8 @@ class Gen:
         if canonical == "tsh" and t["thyroid"]:
             v *= 3.2
         v += r.gauss(0, sd * 0.35)
-        if r.random() < 0.006:                            # rare critical value
-            v *= r.choice([0.35, 3.5])
+        if r.random() < 0.006 and canonical in CRITICAL:    # rare, but clinically realistic, critical value
+            v = r.choice(CRITICAL[canonical]) * r.uniform(0.97, 1.03)
         return max(v, 0.01)
 
     def lab(self, p: dict, canonical: str, visit_idx: int) -> dict:
