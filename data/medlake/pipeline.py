@@ -2,18 +2,27 @@
 
     python -m medlake.pipeline run  --database-url postgresql://...   outbox -> lake -> dbt -> gold
     python -m medlake.pipeline demo                                    synthetic data, then run
+
+A run fails (exit code 1, plus an alert) if a step fails or if any event whose lake write failed is
+still waiting to be written.
 """
 import argparse
 import json
+import sys
 from datetime import datetime, timezone
 
 import pyarrow.parquet as pq
 
+from medlake import alerts
 from medlake.config import freshness_hours, gold_dir
 
 
 class Stale(RuntimeError):
     pass
+
+
+class IngestIncomplete(RuntimeError):
+    """Some events could not be written to the lake; they stay pending for a later run."""
 
 
 def ingest(database_url: str | None = None) -> dict:
@@ -22,7 +31,10 @@ def ingest(database_url: str | None = None) -> dict:
     from medlake.lake import Lake
     use_backend(database_url)
     from src.db.session import SessionLocal
-    return consume(SessionLocal, Lake())
+    res = consume(SessionLocal, Lake())
+    if res["failed"] or res["unfinished"]:
+        raise IngestIncomplete(f"{res['unfinished']} events are still waiting after a failed lake write")
+    return res
 
 
 def build() -> dict:
@@ -45,7 +57,18 @@ def check_freshness(max_hours: float | None = None, now: datetime | None = None)
 
 
 def run(database_url: str | None = None) -> dict:
-    return {"ingest": ingest(database_url), "build": build(), "freshness": check_freshness()}
+    out, step = {}, ""
+    try:
+        for step, name, fn in (("ingest_outbox", "ingest", lambda: ingest(database_url)),
+                               ("build_warehouse", "build", build),
+                               ("check_freshness", "freshness", check_freshness)):
+            out[name] = fn()
+    except Exception as exc:
+        # Only our own messages are count-only; anything else is reported by class name.
+        detail = str(exc) if isinstance(exc, (Stale, IngestIncomplete)) else None
+        alerts.write(job="medlake_cli", step=step, error=type(exc).__name__, detail=detail)
+        raise
+    return out
 
 
 def main(argv=None) -> int:
@@ -61,7 +84,11 @@ def main(argv=None) -> int:
         url = default_db_url()
         Path(url.split("sqlite:///", 1)[1]).unlink(missing_ok=True)
         print(json.dumps({"generated": generate(url, patients=args.patients)}))
-    print(json.dumps(run(url), default=str))
+    try:
+        print(json.dumps(run(url), default=str))
+    except Exception as exc:  # noqa: BLE001 - already alerted; report it and exit non-zero
+        print(f"pipeline failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

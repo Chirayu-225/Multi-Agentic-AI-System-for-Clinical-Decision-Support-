@@ -7,6 +7,10 @@ batch is claimed again after the lease and written as duplicates -> dropped.
 
 patient.erased tombstones are applied (rows deleted, history purged) and not stored.
 
+A failed lake write is never given up on: the events stay pending with a growing backoff (an event
+the lake cannot accept at all is quarantined, not failed). `unfinished` in the result counts events
+that were attempted and are still not written, including from earlier runs.
+
     python -m medlake.consumer --database-url sqlite:///path/to/app.db
 """
 import argparse
@@ -18,9 +22,22 @@ from medlake.lake import Lake
 
 logger = logging.getLogger("medlake.consumer")
 
+NEVER_DEAD = 2**31 - 1
+
+
+def unfinished(db) -> int:
+    """Analytics events that were claimed at least once and are not in the lake yet."""
+    from sqlalchemy import or_
+    from src.db.models import OutboxEvent
+    from src.jobs import analytics_events as ae, outbox
+    return db.query(OutboxEvent).filter(
+        OutboxEvent.kind.in_(ae.KINDS),
+        or_(OutboxEvent.status == outbox.DEAD,
+            (OutboxEvent.status == outbox.PENDING) & (OutboxEvent.attempts > 0))).count()
+
 
 def consume(session_factory, lake: Lake, *, batch_size: int = 500, lease_seconds: float = 120.0,
-            max_attempts: int = 8, base_seconds: float = 30.0, max_batches: int = 1000,
+            base_seconds: float = 30.0, max_batches: int = 1000,
             _fail_after_append: bool = False) -> dict:
     from src.jobs import analytics_events as ae, outbox
 
@@ -50,13 +67,18 @@ def consume(session_factory, lake: Lake, *, batch_size: int = 500, lease_seconds
                 totals["failed"] += len(events)
                 for e in events:
                     outbox.mark_failed(db, e["id"], f"{type(exc).__name__}: {exc}", attempts=e["attempts"],
-                                       max_attempts=max_attempts, base_seconds=base_seconds)
+                                       max_attempts=NEVER_DEAD, base_seconds=base_seconds)
                 logger.warning("lake batch failed (%d events): %s", len(events), type(exc).__name__)
                 if _fail_after_append:
                     raise
                 break
         finally:
             db.close()
+    db = session_factory()
+    try:
+        totals["unfinished"] = unfinished(db)
+    finally:
+        db.close()
     return totals
 
 

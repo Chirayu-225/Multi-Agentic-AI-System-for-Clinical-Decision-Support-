@@ -49,7 +49,7 @@ def add(db: Session, *, kind: str, report_id: str, patient_id: str, payload: dic
 
 
 def backoff_seconds(attempts: int, base: float, cap: float = 900.0) -> float:
-    delay = min(cap, base * (2 ** max(attempts - 1, 0)))
+    delay = min(cap, base * (2 ** min(max(attempts - 1, 0), 30)))      # bounded: attempts can be huge
     return delay + random.uniform(0, delay * 0.25)
 
 

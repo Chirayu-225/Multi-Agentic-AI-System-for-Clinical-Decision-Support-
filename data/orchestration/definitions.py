@@ -3,27 +3,25 @@ failure-alert hook.
 
     dagster dev -m orchestration.definitions          (from data/, with DATABASE_URL set)
 
-Alerts never carry data: job, step, run id and the error class only. They are appended to
-<lake>/alerts.jsonl and, if ALERT_WEBHOOK_URL is set, POSTed there as JSON.
+Alerts: see medlake/alerts.py (no data in them).
 """
-import json
 import os
-import urllib.request
-from datetime import datetime, timezone
 
-from dagster import (Definitions, Failure, HookContext, In, Nothing, OpExecutionContext, RetryPolicy,
+from dagster import (Definitions, Failure, HookContext, In, Nothing, OpExecutionContext,
                      ScheduleDefinition, failure_hook, job, op)
 
-from medlake import pipeline
-from medlake.config import lake_dir
+from medlake import alerts, pipeline
 
 
-@op(retry_policy=RetryPolicy(max_retries=2, delay=30))
+# No step retry: a retry would run while the failed events are still backing off, claim nothing and
+# report success. The next scheduled run retries them.
+@op
 def ingest_outbox(context: OpExecutionContext) -> dict:
-    res = pipeline.ingest(os.getenv("DATABASE_URL"))
+    try:
+        res = pipeline.ingest(os.getenv("DATABASE_URL"))
+    except pipeline.IngestIncomplete as e:
+        raise Failure(str(e)) from None
     context.log.info(f"ingested: {res}")
-    if res["failed"]:
-        raise Failure(f"{res['failed']} events could not be written to the lake")
     return res
 
 
@@ -47,20 +45,9 @@ def check_freshness(context: OpExecutionContext, built: dict) -> dict:
 @failure_hook
 def alert_on_failure(context: HookContext) -> None:
     err = context.op_exception
-    alert = {"at": datetime.now(timezone.utc).isoformat(), "job": context.job_name, "step": context.op.name,
-             "run_id": context.run_id, "error": type(err).__name__ if err else "unknown"}
-    if isinstance(err, Failure):
-        alert["detail"] = (err.description or "")[:300]
-    with open(lake_dir() / "alerts.jsonl", "a", encoding="utf-8") as f:
-        f.write(json.dumps(alert) + "\n")
-    url = os.getenv("ALERT_WEBHOOK_URL")
-    if url and url.startswith("https://"):
-        req = urllib.request.Request(url, data=json.dumps(alert).encode(), method="POST",
-                                     headers={"Content-Type": "application/json"})
-        try:
-            urllib.request.urlopen(req, timeout=10).close()     # nosec B310 - https only (checked above)
-        except OSError as exc:
-            context.log.warning(f"alert webhook failed: {type(exc).__name__}")
+    alerts.write(job=context.job_name, step=context.op.name, run_id=context.run_id,
+                 error=type(err).__name__ if err else "unknown",
+                 detail=err.description if isinstance(err, Failure) else None)
 
 
 @job(hooks={alert_on_failure}, description="outbox -> Iceberg bronze -> dbt build -> gold -> freshness")
