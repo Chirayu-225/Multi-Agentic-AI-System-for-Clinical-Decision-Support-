@@ -145,10 +145,10 @@ F5 patient features -> F4 dashboard -> F6 erasure -> Dagster + CI + docs.
   26 imports only with NumPy 2 (the backend pins 1.26.4) although pip metadata does not say so;
   pyarrow 23.0.1 is pinned. Month partitioning needs `pyiceberg-core`. `pip check` reports only the
   pre-existing `kubernetes requires aiohttp`.
-* **Known advisories in the pins** (pip-audit, Dec 2026): pyarrow was moved to 23.0.1. Still open,
-  with reasons in `data/.pip-audit-ignore`: dbt-common, deepdiff and sqlparse (every fixed
-  dbt-common needs protobuf 6, so the dbt set has to move together), pillow (needs a newer
-  Streamlit) and pytest (also the backend's pin). CI audits `data/requirements.txt`.
+* **Known advisories in the pins** (pip-audit, Dec 2026): pyarrow was upgraded. Open, each with a reason
+  and a review date in `data/.pip-audit-ignore`: dbt-common, deepdiff and sqlparse (fixes need protobuf 6,
+  which the pinned dbt-core 1.10 blocks) and Pillow (Streamlit caps it). CI checks the list with
+  `data/tools/check_pip_audit.py`.
 * **Windows.** PyIceberg's PyArrow IO mangles `file://` URIs, so the warehouse is a POSIX path;
   dbt-duckdb keeps its DuckDB handle open in-process, so it is released after every run.
 * **Quarantine reasons** name the failing path and rule, never the offending value.

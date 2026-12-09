@@ -46,7 +46,7 @@ jobs:
         working-directory: data
         run: python -m pytest tests -q
       - name: Bandit on the data platform (fail on medium+)
-        run: bandit -r data/medlake data/orchestration data/synthetic data/dashboard -ll
+        run: bandit -r data/medlake data/orchestration data/synthetic data/dashboard data/tools -ll
 
   sast-bandit:
     runs-on: ubuntu-latest
@@ -72,10 +72,9 @@ jobs:
           IGNORES=$(grep -v '^#' backend/.pip-audit-ignore | grep -v '^$' | sed 's/^/--ignore-vuln /' | tr '\n' ' ')
           pip-audit -r backend/requirements.txt --no-deps --disable-pip $IGNORES
       - name: pip-audit (data platform, including its dependencies)
-        # Same rule, separate list: data/.pip-audit-ignore. Resolves transitive packages too.
-        run: |
-          IGNORES=$(grep -v '^#' data/.pip-audit-ignore | grep -v '^$' | sed 's/^/--ignore-vuln /' | tr '\n' ' ')
-          pip-audit -r data/requirements.txt $IGNORES
+        # data/.pip-audit-ignore: every entry has a reason and a review date, applies to its own package
+        # only, and cannot name a package the backend requires (those stay in backend/.pip-audit-ignore).
+        run: python data/tools/check_pip_audit.py
 
   dependency-audit-frontend:
     runs-on: ubuntu-latest

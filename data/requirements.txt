@@ -5,7 +5,8 @@
 #   - dbt-core 1.10.x (newer ones need protobuf 6; the venv had protobuf 5.29. The backend
 #     requirement files do NOT pin protobuf: the <6 limit comes from these dbt pins)
 #   - pyarrow 23 (26 imports only with NumPy 2; the backend pins NumPy 1.26.4)
-# Advisories still open in these pins, and why: data/.pip-audit-ignore
+# pytest is not listed: the backend requirement files own it.
+# Advisories still open in these pins, with reasons and review dates: data/.pip-audit-ignore
 duckdb==2.0.1
 dbt-core==1.10.8
 dbt-duckdb==1.11.1
@@ -21,4 +22,3 @@ altair==6.4.0
 jsonschema==4.26.0
 pandas==2.2.2
 numpy==1.26.4
-pytest==8.2.2

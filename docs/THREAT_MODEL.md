@@ -106,8 +106,11 @@ covered. The measured worst case is a 14% name leak when the NER fails.
 CI gates: `pip-audit` (fails on anything new), `npm audit --omit=dev --audit-level=critical`,
 `bandit -ll`, `gitleaks`.
 
-- **Data platform (`data/`):** audited separately, with its dependencies. Accepted advisories and
-  their reasons are in `data/.pip-audit-ignore` (the dbt set, pytest and Pillow under Streamlit).
+- **Data platform (`data/`):** audited separately, with its dependencies, by
+  `data/tools/check_pip_audit.py`. Accepted advisories are in `data/.pip-audit-ignore`, one per line
+  with a reason and a review date. CI fails when a date passes, when an entry matches nothing, when an
+  advisory is not listed, and if an entry names a package the backend requires (those can only be
+  accepted in `backend/.pip-audit-ignore`). Today it holds the dbt set (needs protobuf 6), deepdiff, sqlparse and Pillow (Streamlit caps it).
 
 - **Python:** the ML stack (`torch`, `transformers`, `sentence-transformers`, `chromadb`)
   has open advisories listed in `backend/.pip-audit-ignore`. These versions are pinned
