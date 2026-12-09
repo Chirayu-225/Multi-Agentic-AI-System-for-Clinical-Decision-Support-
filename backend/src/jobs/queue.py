@@ -211,8 +211,15 @@ def reap_exhausted(db: Session, now: datetime | None = None) -> list[JobSnapshot
         ).rowcount
         if won == 1:
             out.append(_snapshot(row))
+            _job_finished(db, row.id, FAILED)
     db.commit()
     return out
+
+
+def _job_finished(db: Session, job_id: str, status: str) -> None:
+    """Stage a job.finished analytics event in the terminal transaction (no-op unless enabled)."""
+    from src.jobs import analytics_events      # local: analytics_events imports outbox, not queue
+    analytics_events.job_finished(db, job_id=job_id, status=status)
 
 
 def heartbeat(db: Session, job_id: str, worker_id: str, lease_seconds: float, now: datetime | None = None) -> bool:
@@ -245,6 +252,8 @@ def complete(db: Session, job_id: str, worker_id: str, now: datetime | None = No
         .values(status=COMPLETE, stage="pipeline_complete", percent=100, finished_at=now, error=None,
                 locked_by=None, lease_expires_at=None)
     ).rowcount
+    if n == 1:
+        _job_finished(db, job_id, COMPLETE)
     db.commit()
     return n == 1
 
@@ -269,6 +278,7 @@ def fail_or_retry(db: Session, job_id: str, worker_id: str, error: str, *, retry
         db.execute(update(UploadJob).where(UploadJob.id == job_id, UploadJob.locked_by == worker_id)
                    .values(status=FAILED, stage="failed", error=error, finished_at=now, locked_by=None,
                            lease_expires_at=None))
+        _job_finished(db, job_id, FAILED)
         db.commit()
         return FAILED
     delay = backoff_seconds(row.attempts, retry_base_seconds)

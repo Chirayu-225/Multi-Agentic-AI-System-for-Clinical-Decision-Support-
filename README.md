@@ -66,7 +66,7 @@ All screenshots use synthetic data: the patient, patient ID and report file show
 Med2/
 ├─ README.md                  this file (the only README)
 ├─ CLAUDE.md                  guidance for Claude Code working in this repo
-├─ docker-compose.yml         backend + frontend (nginx) + PostgreSQL
+├─ docker-compose.yml         backend + frontend (nginx) + PostgreSQL (+ pipeline and dashboard, profile data)
 ├─ docs/                      DESIGN, SAFETY (hazard log), SECURITY (threat model), EVAL_RESULTS
 ├─ samples/                   example lab reports for trying the upload (git-ignored)
 ├─ .github/workflows/         CI: tests, eval gate, bandit, pip-audit, npm audit, gitleaks
@@ -103,6 +103,14 @@ Med2/
 │     ├─ monitoring/          logging and metrics, AI-quality tracking
 │     ├─ interop/             FHIR R4 export
 │     └─ export/              review-queue PDF
+│
+├─ data/                      data platform (see "Data platform" below)
+│  ├─ medlake/                outbox consumer, Iceberg lake, warehouse build, ranges, erasure, CLI
+│  ├─ dbt/                    silver and gold models, seeds (LOINC, units), tests
+│  ├─ dashboard/              Streamlit metrics dashboard (gold Parquet only)
+│  ├─ orchestration/          Dagster job, schedule, freshness check, alert hook
+│  ├─ synthetic/              seeded synthetic data generator
+│  └─ tests/                  offline tests, synthetic data only
 │
 └─ frontend/                  Angular 18 + Tailwind
    └─ src/app/
@@ -194,6 +202,120 @@ python -m eval.run_eval --check
 ```
 
 The test suite needs no API key and no GPU. The eval harness scores 200 synthetic reports against thresholds and rewrites `docs/EVAL_RESULTS.md`; CI fails if the results regress. `python -m eval.run_gold --check` does the same on real de-identified reports you collect yourself (git-ignored).
+
+---
+
+## Data platform
+
+A data layer around the app, for maintainers and clinic admins: how good and how expensive the AI is,
+how fast reports get approved, and whether the data is healthy. It runs on free, local tools
+(DuckDB, dbt, PyIceberg with a SQLite catalog, Dagster, Streamlit) and never needs real patient data.
+Design and trade-offs: `docs/DATA_PLATFORM_DESIGN.md`.
+
+```mermaid
+flowchart LR
+  subgraph app[App transaction]
+    R[(reports, reviews,<br/>llm_calls, upload_jobs)] --- O[(outbox_events)]
+  end
+  O -->|history.index| H[History relay] --> C[(ChromaDB)]
+  O -->|report.analysed, review.decided,<br/>llm.call, job.finished, patient.erased| K[Lake consumer]
+  K --> B[(Iceberg bronze<br/>events, quarantine)]
+  J[icmr_reference_ranges.json] -->|SCD2 versions| RG[(Iceberg reference<br/>icmr_ranges)]
+  B --> D[dbt build in DuckDB]
+  RG --> D
+  D --> S[silver: lab results + LOINC + units,<br/>flags by report date, reports]
+  S --> G[gold marts + patient features]
+  G -->|allow-listed aggregates| P[(gold Parquet)] --> UI[Streamlit dashboard]
+  DG[Dagster: hourly job,<br/>freshness check, alerts] -.-> K & D
+```
+
+- **Events.** With `ENABLE_ANALYTICS_EVENTS=true` and `ANALYTICS_PSEUDONYM_KEY` set, the app writes
+  analytics events into its existing outbox in the same transaction as the data (off by default).
+  Ids are replaced by keyed pseudonyms, and test names and units are sent only if they are on a fixed
+  list (otherwise `UNMAPPED`). The consumer appends them to Iceberg idempotently, so at-least-once
+  delivery gives exactly-once results. A pipeline run fails, with an alert, while any event whose
+  lake write failed is still waiting.
+- **Lab results (silver).** One row per test per report, mapped to LOINC (with an unmapped bucket),
+  converted to one unit per test, with a real report date.
+- **Versioned ranges.** Every version of the ICMR ranges is kept with `valid_from`/`valid_to`. Each
+  result is graded against the range valid on its report date. A backfill re-flags history and
+  records which flags changed. The app's own JSON and flagging are unchanged, and a dbt test proves
+  the SQL grading matches the app's Python grading.
+- **Gold.** Clinician edit rate, verifier failures and cost by prompt version and model; cost and
+  tokens per report; upload-to-approval median/p95; job retries and dead jobs; data health;
+  baseline-deviation features from past visits only (a test proves there is no leakage).
+- **Erasure.** `python -m medlake.privacy erase` removes a patient in this order: ChromaDB, the lake
+  (old Iceberg snapshots and files, the DuckDB file), then the audit entry, which is written **before**
+  the database rows are deleted; a second lake sweep and a rebuild follow. If a step fails, the
+  failure is audited too. A patient already gone from the app database is erased from the lake alone.
+  `DELETE /patient/{id}` in the app writes a tombstone (whenever the key is set) that the next pipeline
+  run applies to the lake. Erased pseudonyms stay on a suppression list in the lake, so replaying an
+  old export cannot restore them, and a patient id registered again is left out of analytics.
+
+**Turn events on.** Two settings, both off or empty by default (listed in `backend/.env.example`):
+
+| Setting | Value |
+|---|---|
+| `ENABLE_ANALYTICS_EVENTS` | `true` |
+| `ANALYTICS_PSEUDONYM_KEY` | a long random secret: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
+
+- App run locally: put both in `backend\.env`.
+- Pipeline and erase command run locally: they do **not** read `backend\.env`. Set the key in the same
+  Command Prompt first: `set ANALYTICS_PSEUDONYM_KEY=<the same value>`.
+- Docker Compose: put both in the `.env` next to `docker-compose.yml`.
+
+The key must be **identical** for the app, the pipeline and the erase command, and must **never
+change** once events have been written: rows written under another key cannot be found or erased.
+
+**Docker Compose** (needs `--profile data`; without it the pipeline and dashboard are not started.
+The root `.env` also needs `POSTGRES_PASSWORD`, `GEMINI_API_KEY` and `JWT_SECRET`):
+
+```cmd
+docker compose --profile data up --build -d
+```
+
+The `pipeline` service runs every `PIPELINE_INTERVAL_SECONDS` (default 3600) and the `dashboard`
+(`http://127.0.0.1:8501`) starts after its first gold export. The lake lives in Docker volumes,
+separate from `data\.lake`. Erase with `DELETE /patient/{id}` in the app. For a patient who is gone
+from the app but still in the lake:
+
+```cmd
+docker compose --profile data run --rm pipeline python -m medlake.privacy erase --patient-id P001 --actor you
+```
+
+**Run it locally** (Windows Command Prompt, the backend's venv, from the repo root):
+
+```cmd
+backend\med\Scripts\activate
+pip install -r data\requirements.txt
+cd data
+python -m medlake.pipeline demo
+streamlit run dashboard\Home.py
+```
+
+`demo` generates synthetic data into a throw-away SQLite file under `data\.lake` (git-ignored), then
+drains the outbox into the lake, runs `dbt build` and exports the gold tables. The dashboard opens on
+`http://localhost:8501`. These screenshots show the demo's synthetic data (no patient identifiers):
+
+![AI quality and cost](docs/images/dashboard-ai-quality-cost.png)
+![Product speed](docs/images/dashboard-product-speed.png)
+![Data health](docs/images/dashboard-data-health.png)
+
+Other commands, all from `data\`:
+
+| Command | What it does |
+|---|---|
+| `python -m medlake.pipeline run --database-url <app db>` | real outbox -> lake -> dbt -> gold -> freshness check |
+| `python -m medlake.ranges apply --json new.json --effective 2026-07-01` | new range version + backfill |
+| `python -m medlake.replay export\|load\|rebuild events.jsonl` | move events between lake and JSONL |
+| `python -m medlake.privacy erase --patient-id P001 --actor you --database-url <app db>` | erase everywhere (needs the key) |
+| `python -m medlake.pipeline schedule` | `run` repeatedly, every `PIPELINE_INTERVAL_SECONDS` |
+| `dagster dev -m orchestration.definitions` | the hourly job in the Dagster UI (copy `orchestration\dagster.yaml` to `DAGSTER_HOME`) |
+| `python -m pytest tests -q` | the data tests (offline, synthetic) |
+
+Settings: `DATA_LAKE_DIR` (default `data\.lake`), `MEDLAKE_FRESHNESS_HOURS` (default 26),
+`ALERT_WEBHOOK_URL` (https only, optional). The dashboard shows aggregates only: it can read nothing
+but the allow-listed gold files, and none of them has a patient, report or clinician id.
 
 ---
 

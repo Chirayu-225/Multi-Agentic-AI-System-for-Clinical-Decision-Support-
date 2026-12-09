@@ -1,0 +1,25 @@
+version: 2
+seeds:
+  - name: loinc_map
+    description: >
+      Test-name -> LOINC lookup, keyed on the app's canonical test name. Codes are common LOINC codes
+      written from memory: verify against loinc.org before any clinical or interoperability use.
+      canonical_unit is the unit_key() form every value is converted to.
+    columns:
+      - name: canonical
+        tests: [unique, not_null]
+      - name: loinc_code
+        tests: [not_null]
+      - name: canonical_unit
+        tests: [not_null]
+  - name: unit_conversions
+    description: value_in_to_unit = value * multiplier + add_offset (HbA1c mmol/mol -> % is affine).
+    columns:
+      - name: canonical
+        tests:
+          - not_null
+          - relationships: {to: ref('loinc_map'), field: canonical}
+      - name: from_unit
+        tests: [not_null]
+      - name: multiplier
+        tests: [not_null]

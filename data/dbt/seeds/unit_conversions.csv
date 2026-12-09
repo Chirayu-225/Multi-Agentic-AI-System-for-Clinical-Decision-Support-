@@ -1,0 +1,21 @@
+canonical,from_unit,to_unit,multiplier,add_offset
+hemoglobin,g/l,g/dl,0.1,0
+glucose_fasting,mmol/l,mg/dl,18.016,0
+glucose_postprandial,mmol/l,mg/dl,18.016,0
+creatinine,umol/l,mg/dl,0.0113096585,0
+wbc,10^3/ul,cells/ul,1000,0
+wbc,x10^3/ul,cells/ul,1000,0
+wbc,thou/ul,cells/ul,1000,0
+platelets,lakhs/ul,cells/ul,100000,0
+platelets,lakh/ul,cells/ul,100000,0
+platelets,10^3/ul,cells/ul,1000,0
+sodium,mmol/l,meq/l,1,0
+potassium,mmol/l,meq/l,1,0
+total_bilirubin,umol/l,mg/dl,0.0584795322,0
+alt,iu/l,u/l,1,0
+ast,iu/l,u/l,1,0
+tsh,uiu/ml,miu/l,1,0
+hba1c,mmol/mol,%,0.0914996797,2.15
+total cholesterol,mmol/l,mg/dl,38.67,0
+triglycerides,mmol/l,mg/dl,88.57,0
+hdl cholesterol,mmol/l,mg/dl,38.67,0

@@ -7,11 +7,10 @@ from sqlalchemy.orm import Session
 from src.api.auth import Principal, ROLE_CLINICIAN, ROLE_PATIENT, require_roles
 from src.api.deps import assert_patient_scope, client_ip, visible_reports
 from src.api.views import effective_status, risk_summary_of
-from src.db.models import AgentRun, LlmCall, Patient
+from src.db.models import Patient
 from src.db.session import get_db
-from src.jobs import outbox
+from src.privacy import erasure
 from src.security import audit
-from src.tools.history_store import delete_patient_history
 from src.tools.trend_series import build_trend_series
 
 logger = logging.getLogger("medsight")
@@ -77,28 +76,12 @@ def list_patients(db: Session = Depends(get_db),
 @router.delete("/patient/{patient_id}")
 def delete_patient(patient_id: str, request: Request, db: Session = Depends(get_db),
                    principal: Principal = Depends(require_roles(ROLE_CLINICIAN))):
-    patient = db.query(Patient).filter(Patient.id == patient_id).first()
-    if not patient:
-        raise HTTPException(404, "Patient not found.")
-    n_reports = len(patient.reports)
-    # Erase the vector-store copy FIRST. If that fails, nothing is deleted and the caller
-    # gets an error — never a "deleted" response while report text survives elsewhere.
+    # Vector store first: if it cannot be cleared nothing is deleted and the caller gets an error,
+    # never a "deleted" response while report text survives elsewhere (see src/privacy/erasure.py).
     try:
-        vectors_cleared = delete_patient_history(patient_id)
-    except Exception:
-        logger.exception("Erasure failed in history store for patient_id=%s", patient_id)
-        raise HTTPException(500, "Erasure could not complete (history store). Nothing was deleted; retry.")
-    audit.record(actor=principal.subject, role=principal.role, action="patient.delete",
-                 resource=f"patient:{patient_id}", ip=client_ip(request), critical=True,
-                 detail={"reports_deleted": n_reports, "history_store_cleared": vectors_cleared})
-    # agent_runs reference reports by foreign key: they must go first or PostgreSQL refuses the
-    # delete (SQLite does not enforce the key, which is how this went unnoticed).
-    report_ids = [r.id for r in patient.reports]
-    if report_ids:
-        db.query(AgentRun).filter(AgentRun.report_id.in_(report_ids)).delete(synchronize_session=False)
-        db.query(LlmCall).filter(LlmCall.report_id.in_(report_ids)).delete(synchronize_session=False)
-    outbox.delete_for_patient(db, patient_id)
-    db.delete(patient)
-    db.commit()
-    logger.warning("Patient record deleted: patient_id=%s by=%s", patient_id, principal.subject)
+        erasure.erase_patient(db, patient_id, actor=principal.subject, role=principal.role, ip=client_ip(request))
+    except erasure.PatientNotFound:
+        raise HTTPException(404, "Patient not found.")
+    except erasure.ErasureFailed as e:
+        raise HTTPException(500, f"Erasure could not complete ({e.store}). Nothing was deleted; retry.")
     return {"message": f"Patient {patient_id} and all reports deleted."}

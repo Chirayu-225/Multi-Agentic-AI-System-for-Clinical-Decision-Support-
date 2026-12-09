@@ -67,7 +67,7 @@ outbox_relay: "outbox.OutboxRelay | None" = None
 async def start_outbox_relay() -> None:
     global outbox_relay
     outbox_relay = outbox.OutboxRelay(session_factory=SessionLocal, handler=apply_history_event,
-                                config=outbox_config, on_result=outbox_result)
+                                config=outbox_config, on_result=outbox_result, kinds=(outbox.HISTORY_INDEX,))
     await outbox_relay.start()
 
     def _depth() -> dict:

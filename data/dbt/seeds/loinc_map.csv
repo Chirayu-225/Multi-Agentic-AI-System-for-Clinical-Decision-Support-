@@ -1,0 +1,21 @@
+canonical,loinc_code,loinc_name,canonical_unit,display_unit,plausible_min,plausible_max
+hemoglobin,718-7,Hemoglobin [Mass/volume] in Blood,g/dl,g/dL,2,25
+glucose_fasting,1558-6,Fasting glucose [Mass/volume] in Serum or Plasma,mg/dl,mg/dL,10,2000
+glucose_postprandial,1521-4,Glucose [Mass/volume] in Serum or Plasma --2 hours post meal,mg/dl,mg/dL,10,2000
+creatinine,2160-0,Creatinine [Mass/volume] in Serum or Plasma,mg/dl,mg/dL,0.05,30
+wbc,6690-2,Leukocytes [#/volume] in Blood by Automated count,cells/ul,cells/mcL,100,300000
+platelets,777-3,Platelets [#/volume] in Blood by Automated count,cells/ul,cells/mcL,1000,3000000
+sodium,2951-2,Sodium [Moles/volume] in Serum or Plasma,meq/l,mEq/L,80,200
+potassium,2823-3,Potassium [Moles/volume] in Serum or Plasma,meq/l,mEq/L,1,12
+total_bilirubin,1975-2,Bilirubin.total [Mass/volume] in Serum or Plasma,mg/dl,mg/dL,0.01,60
+alt,1742-6,Alanine aminotransferase [Enzymatic activity/volume] in Serum or Plasma,u/l,U/L,1,10000
+ast,1920-8,Aspartate aminotransferase [Enzymatic activity/volume] in Serum or Plasma,u/l,U/L,1,10000
+tsh,3016-3,Thyrotropin [Units/volume] in Serum or Plasma,miu/l,mIU/L,0.001,200
+hba1c,4548-4,Hemoglobin A1c/Hemoglobin.total in Blood,%,%,2,20
+vitamin d 25 oh,62292-8,25-hydroxyvitamin D2+D3 [Mass/volume] in Serum or Plasma,ng/ml,ng/mL,1,200
+25 oh vitamin d,62292-8,25-hydroxyvitamin D2+D3 [Mass/volume] in Serum or Plasma,ng/ml,ng/mL,1,200
+serum ferritin,2276-4,Ferritin [Mass/volume] in Serum or Plasma,ng/ml,ng/mL,1,10000
+ferritin,2276-4,Ferritin [Mass/volume] in Serum or Plasma,ng/ml,ng/mL,1,10000
+total cholesterol,2093-3,Cholesterol [Mass/volume] in Serum or Plasma,mg/dl,mg/dL,40,800
+triglycerides,2571-8,Triglyceride [Mass/volume] in Serum or Plasma,mg/dl,mg/dL,10,5000
+hdl cholesterol,2085-9,Cholesterol in HDL [Mass/volume] in Serum or Plasma,mg/dl,mg/dL,5,200

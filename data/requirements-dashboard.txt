@@ -1,0 +1,7 @@
+# Minimal set for the dashboard container (reads gold Parquet only). Same pins as requirements.txt.
+streamlit==1.56.0
+altair==6.4.0
+duckdb==2.0.1
+pandas==2.2.2
+numpy==1.26.4
+pyarrow==23.0.1

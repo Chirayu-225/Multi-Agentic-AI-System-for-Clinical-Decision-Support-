@@ -19,7 +19,7 @@ from src.db.models import AgentRun, LlmCall, Patient, Report
 from src.db.session import SessionLocal
 from src.evidence.grounding import build_evidence, collect_allowed_numbers, find_ungrounded_numbers
 from src.ingestion.document_loader import PDF_EXTS, load_document
-from src.jobs import outbox, queue as jobq
+from src.jobs import analytics_events, outbox, queue as jobq
 from src.monitoring import observability as obs
 from src.pipeline.history_sync import apply_history_event, history_text, outbox_config, outbox_result
 from src.pipeline.progress import make_job_callback
@@ -41,18 +41,22 @@ def _call_cost_usd(tokens_in: int, tokens_out: int) -> float:
                   + tokens_out * env_num("LLM_PRICE_OUTPUT_PER_M", 2.50)) / 1_000_000, 8)
 
 
-def _persist_llm_calls(report_id: str, calls: list[dict]) -> None:
+def _persist_llm_calls(report_id: str, calls: list[dict], patient_id: str | None = None) -> None:
     """Write the model-call trace. Best effort: tracing must never fail an upload."""
     if not calls:
         return
     db = SessionLocal()
     try:
-        db.add_all([LlmCall(
+        rows = [LlmCall(
             report_id=report_id, purpose=c["purpose"], model=c["model"],
             prompt_version=prompts.version_of(c["purpose"]), attempt=c["attempt"], status=c["status"],
             error_class=c["error_class"], latency_ms=c["latency_ms"], input_tokens=c["input_tokens"],
             output_tokens=c["output_tokens"], cost_usd=_call_cost_usd(c["input_tokens"], c["output_tokens"]),
-        ) for c in list(calls)])
+        ) for c in list(calls)]
+        db.add_all(rows)
+        if patient_id and analytics_events.enabled():
+            db.flush()                                   # row ids are the events' idempotency keys
+            analytics_events.llm_calls(db, rows=rows, patient_id=patient_id)
         db.commit()
     except Exception:  # noqa: BLE001
         db.rollback()
@@ -390,7 +394,7 @@ async def process_upload(job: jobq.JobSnapshot, report_progress) -> None:
             # Redacted text only: names, phone numbers, MRNs etc. never reach the vector store.
             "text": history_text(redact(raw_text, redaction_map)), "lab_values": lab_values,
             "report_date": clean_date})
-        db.add(AgentRun(
+        run = AgentRun(
             report_id=report_id, agent_name="orchestrator+summarizer+verifier",
             tool_calls=agent_data.get("tool_calls_log", []),
             was_corrected=str(verified["clinical_corrected"] or verified["patient_corrected"]),
@@ -401,7 +405,9 @@ async def process_upload(job: jobq.JobSnapshot, report_progress) -> None:
             input_tokens=sum(c["input_tokens"] for c in llm_trace),
             output_tokens=sum(c["output_tokens"] for c in llm_trace),
             prompt_versions={k: f"{k}@{v}" for k, v in prompts.current_versions().items()},
-        ))
+        )
+        db.add(run)
+        analytics_events.report_analysed(db, report=report, run=run, uploaded_at=job.created_at)
         try:
             db.commit()
         except IntegrityError:
@@ -420,7 +426,7 @@ async def process_upload(job: jobq.JobSnapshot, report_progress) -> None:
         await asyncio.to_thread(
             outbox.drain, SessionLocal, apply_history_event, lease_seconds=cfg["lease_seconds"],
             max_attempts=cfg["max_attempts"], base_seconds=cfg["base_seconds"], report_id=report_id,
-            on_result=outbox_result)
+            on_result=outbox_result, kinds=(outbox.HISTORY_INDEX,))
 
         audit.record(actor=principal.subject, role=principal.role, action="report.upload",
                      resource=f"report:{report_id}", ip=ip,
@@ -429,5 +435,5 @@ async def process_upload(job: jobq.JobSnapshot, report_progress) -> None:
                              "review_status": report.review_status})
         obs.inc("reports_analysed_total")
     finally:
-        _persist_llm_calls(report_id, llm_trace)    # also on failure, deferral and cancellation
+        _persist_llm_calls(report_id, llm_trace, patient_id)    # also on failure, deferral and cancellation
         db.close()

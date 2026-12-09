@@ -48,6 +48,10 @@ services:
       - ENABLE_FORECASTING=${ENABLE_FORECASTING:-false}
       - ENABLE_PUBMED=${ENABLE_PUBMED:-false}
       - AUDIT_ENABLED=${AUDIT_ENABLED:-true}
+      # Data platform events, off by default (see "Data platform" in the README). The key must be the
+      # same for the pipeline service and must never change once events have been written.
+      - ENABLE_ANALYTICS_EVENTS=${ENABLE_ANALYTICS_EVENTS:-false}
+      - ANALYTICS_PSEUDONYM_KEY=${ANALYTICS_PSEUDONYM_KEY:-}
       - OCR_GPU=${OCR_GPU:-false}
       # Durable upload queue (see backend/src/jobs/queue.py). Defaults are fine for one machine.
       - UPLOAD_SPOOL_DIR=/app/spool
@@ -87,6 +91,59 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Data platform pipeline (data/medlake): every PIPELINE_INTERVAL_SECONDS it drains the app's
+  # outbox into the lake, runs dbt and exports the gold tables. Healthy once gold has been written.
+  pipeline:
+    build:
+      context: .
+      dockerfile: data/Dockerfile.pipeline
+    container_name: agentic-medical-assistant-pipeline
+    profiles: ["data"]
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-medsight}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-medsight}
+      - ANALYTICS_PSEUDONYM_KEY=${ANALYTICS_PSEUDONYM_KEY:-}
+      - AUDIT_ENABLED=${AUDIT_ENABLED:-true}
+      - PIPELINE_INTERVAL_SECONDS=${PIPELINE_INTERVAL_SECONDS:-3600}
+      - MEDLAKE_FRESHNESS_HOURS=${MEDLAKE_FRESHNESS_HOURS:-26}
+      - ALERT_WEBHOOK_URL=${ALERT_WEBHOOK_URL:-}
+    volumes:
+      - medlake_data:/lake
+      - medlake_gold:/lake/gold
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_healthy      # the backend creates the tables
+    healthcheck:
+      test: ["CMD", "test", "-f", "/lake/gold/_manifest.json"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 120s
+    restart: unless-stopped
+
+  # Data platform metrics dashboard (data/dashboard): maintainers and clinic admins, aggregates only.
+  # Reads the gold Parquet files the pipeline service exports; never the app database or the rest of
+  # the lake. Bound to localhost: it is an internal tool, not part of the clinical UI.
+  dashboard:
+    build:
+      context: .
+      dockerfile: data/dashboard/Dockerfile
+    container_name: agentic-medical-assistant-dashboard
+    profiles: ["data"]
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - medlake_gold:/gold:ro
+    environment:
+      - GOLD_DIR=/gold
+    depends_on:
+      pipeline:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   upload_spool:
+  medlake_data:
+  medlake_gold:

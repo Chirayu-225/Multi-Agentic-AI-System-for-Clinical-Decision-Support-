@@ -1,0 +1,72 @@
+version: 2
+models:
+  - name: stg_events
+    description: Deduplicated events (one per idempotency key), schema v1.
+    columns:
+      - name: idempotency_key
+        tests: [unique, not_null]
+      - name: event_id
+        tests: [unique, not_null]
+      - name: event_type
+        tests:
+          - not_null
+          - accepted_values: {values: ['report.analysed', 'review.decided', 'llm.call', 'job.finished']}
+      - name: occurred_at
+        tests: [not_null]
+  - name: stg_reports
+    columns:
+      - name: pseudo_report_id
+        tests: [unique, not_null]
+      - name: pseudo_patient_id
+        tests: [not_null]
+      - name: analysed_at
+        tests: [not_null]
+      - name: sex
+        tests:
+          - accepted_values: {values: ['male', 'female']}
+  - name: stg_lab_results
+    columns:
+      - name: result_id
+        tests: [unique, not_null]
+      - name: pseudo_report_id
+        tests:
+          - not_null
+          - relationships: {to: ref('stg_reports'), field: pseudo_report_id}
+      - name: app_severity
+        tests:
+          - accepted_values: {values: ['CRITICAL', 'HIGH', 'MODERATE', 'NORMAL']}
+  - name: stg_reviews
+    columns:
+      - name: review_id
+        tests: [unique, not_null]
+      - name: decision
+        tests:
+          - not_null
+          - accepted_values: {values: ['approve', 'reject']}
+      - name: new_status
+        tests:
+          - accepted_values: {values: ['approved', 'rejected']}
+      - name: decided_at
+        tests: [not_null]
+  - name: stg_llm_calls
+    columns:
+      - name: llm_call_id
+        tests: [unique, not_null]
+      - name: purpose
+        tests:
+          - not_null
+          - accepted_values: {values: ['orchestrator', 'summarizer', 'verifier', 'translator']}
+      - name: status
+        tests: [not_null]
+      - name: cost_usd
+        tests: [not_null]
+  - name: stg_jobs
+    columns:
+      - name: job_event_id
+        tests: [unique, not_null]
+      - name: status
+        tests:
+          - not_null
+          - accepted_values: {values: ['complete', 'failed']}
+      - name: attempts
+        tests: [not_null]

@@ -1,0 +1,9 @@
+# The DuckDB file is set by medlake.warehouse (MEDLAKE_DUCKDB_PATH). To run dbt by hand:
+#   set MEDLAKE_DUCKDB_PATH=..\.lake\medlake.duckdb  &&  dbt build --profiles-dir .
+medlake:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('MEDLAKE_DUCKDB_PATH', '../.lake/medlake.duckdb') }}"
+      threads: 4

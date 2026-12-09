@@ -15,7 +15,7 @@ _USED_IN = {
     "translate_patient_summary": ["src.pipeline.upload", "src.api.routes.reports"],
     "chroma_store": ["src.pipeline.history_sync"],
     "delete_report_history": ["src.pipeline.history_sync", "src.api.routes.reviews"],
-    "delete_patient_history": ["src.pipeline.history_sync", "src.api.routes.patients"],
+    "delete_patient_history": ["src.pipeline.history_sync", "src.privacy.erasure"],
 }
 
 
