@@ -52,6 +52,8 @@ def chroma(tmp_path, monkeypatch):
     from src.tools import history_store
     try:
         import chromadb
+        if getattr(chromadb, "__file__", None) is None:      # the backend tests' stub module, not the real package
+            raise ImportError("chromadb is stubbed")
         from chromadb.config import Settings
         client = chromadb.PersistentClient(path=str(tmp_path / "chroma"), settings=Settings(anonymized_telemetry=False))
         real = True
