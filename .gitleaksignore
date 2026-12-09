@@ -1,0 +1,2 @@
+# Fake test constant (a placeholder key in a synthetic test), not a secret. Fingerprint of the one finding in commit a29c573.
+a29c573010474cdcf6d3d9dadfe37e0bd78d0203:backend/tests/test_analytics_events.py:generic-api-key:18
