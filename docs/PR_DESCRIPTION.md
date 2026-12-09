@@ -146,7 +146,7 @@ accepted in `data/.pip-audit-ignore` with a reason and a review date (2027-03-09
 The audit step cannot hide a backend advisory: the data list rejects any entry naming a package that
 `backend/requirements*.txt` lists, and an entry covers only its own package.
 
-Not yet verified:
+Not yet verified (the Docker Compose run is **NOT verified**: Docker is not installed on the machine used):
 
 - **Docker Compose run.** Docker was not available. The Compose file was parsed and reviewed; the
   `pipeline` image and healthchecks have never been built or run.
@@ -163,6 +163,8 @@ docker compose logs pipeline
 ```
 
 Then open http://127.0.0.1:8501 once `pipeline` is healthy.
+
+The dashboard itself was run without Docker, on synthetic data, for the screenshots in `docs/images/`.
 
 Noticed while fixing, not changed:
 

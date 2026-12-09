@@ -295,7 +295,13 @@ streamlit run dashboard\Home.py
 
 `demo` generates synthetic data into a throw-away SQLite file under `data\.lake` (git-ignored), then
 drains the outbox into the lake, runs `dbt build` and exports the gold tables. The dashboard opens on
-`http://localhost:8501`. Other commands, all from `data\`:
+`http://localhost:8501`. These screenshots show the demo's synthetic data (no patient identifiers):
+
+![AI quality and cost](docs/images/dashboard-ai-quality-cost.png)
+![Product speed](docs/images/dashboard-product-speed.png)
+![Data health](docs/images/dashboard-data-health.png)
+
+Other commands, all from `data\`:
 
 | Command | What it does |
 |---|---|
